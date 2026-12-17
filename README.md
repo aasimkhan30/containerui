@@ -55,3 +55,7 @@ Releases are made by the **Release** workflow in the Actions tab. Only the repos
 2. Tests and publishes self-contained x64 and ARM64 builds.
 3. Commits the bump, tags it `vX.Y.Z` and pushes.
 4. Creates a GitHub release with both zips and generated notes.
+
+## License
+
+[MIT](LICENSE)
