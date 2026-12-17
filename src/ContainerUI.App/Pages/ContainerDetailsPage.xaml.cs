@@ -369,7 +369,7 @@ public sealed partial class ContainerDetailsPage : EnginePage
         if (Engine is not { } engine || _details is null) return;
         _filesLoaded = true;
         _filesPath = path;
-        PathBox.Text = path;
+        ShowPath(path);
         UpButton.IsEnabled = path != "/";
         UpdateMountNote(engine);
 
@@ -430,13 +430,71 @@ public sealed partial class ContainerDetailsPage : EnginePage
     private void OnFolderUp(object sender, RoutedEventArgs e) => _ = LoadFilesAsync(FileListing.Parent(_filesPath));
     private void OnFilesRefresh(object sender, RoutedEventArgs e) => _ = LoadFilesAsync(_filesPath);
 
+    // ---- Path bar: a breadcrumb, or a text box while typing a path ----
+
+    private sealed class Crumb(string label, string path)
+    {
+        public string Path { get; } = path;
+        public override string ToString() => label;
+    }
+
+    private void ShowPath(string path)
+    {
+        var crumbs = new List<Crumb> { new("/", "/") };
+        var current = "";
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            current += "/" + part;
+            crumbs.Add(new Crumb(part, current));
+        }
+        PathCrumbs.ItemsSource = crumbs;
+        PathBox.Text = path;
+        SetPathEditing(false);
+    }
+
+    private void SetPathEditing(bool editing)
+    {
+        PathCrumbs.Visibility = Fmt.NotVis(editing);
+        PathBox.Visibility = Fmt.Vis(editing);
+        if (!editing) return;
+        PathBox.Text = _filesPath;
+        PathBox.Focus(FocusState.Programmatic);
+        PathBox.SelectAll();
+    }
+
+    private void OnCrumbClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Item is Crumb crumb && crumb.Path != _filesPath) _ = LoadFilesAsync(crumb.Path);
+    }
+
+    private void OnPathBarTapped(object sender, TappedRoutedEventArgs e)
+    {
+        // Clicks on a crumb navigate; clicks on the empty space switch to typing.
+        for (var element = e.OriginalSource as DependencyObject; element is not null && element != PathBar;
+             element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+            if (element is BreadcrumbBarItem or TextBox) return;
+        if (PathBox.Visibility != Visibility.Visible) SetPathEditing(true);
+    }
+
     private void OnPathKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != VirtualKey.Enter) return;
-        var path = PathBox.Text.Trim();
-        _ = LoadFilesAsync(path.StartsWith('/') ? path : "/" + path);
-        e.Handled = true;
+        if (e.Key == VirtualKey.Enter)
+        {
+            var path = PathBox.Text.Trim();
+            _ = LoadFilesAsync(path.StartsWith('/') ? path : "/" + path);
+            e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.Escape)
+        {
+            SetPathEditing(false);
+            e.Handled = true;
+        }
     }
+
+    private void OnPathBoxLostFocus(object sender, RoutedEventArgs e) => SetPathEditing(false);
+
+    private void OnFileSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        DownloadText.Text = FileList.SelectedItem is FileRow { Entry.IsDirectory: false } ? "Download file" : "Download folder";
 
     private void OpenSelected()
     {
