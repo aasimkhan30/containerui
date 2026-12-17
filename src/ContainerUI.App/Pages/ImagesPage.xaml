@@ -1,0 +1,122 @@
+<local:EnginePage
+    x:Class="ContainerUI.Pages.ImagesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ContainerUI.Pages">
+
+    <Grid Padding="24,16,24,16" RowSpacing="12" ColumnSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="340" />
+        </Grid.ColumnDefinitions>
+
+        <StackPanel Grid.ColumnSpan="2">
+            <TextBlock Text="Images" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock x:Name="CountText" Style="{StaticResource SecondaryTextStyle}" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search images" QueryIcon="Find" TextChanged="OnSearchChanged" />
+            <DropDownButton Grid.Column="2" Style="{StaticResource DefaultButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                    <TextBlock Text="Clean up" />
+                </StackPanel>
+                <DropDownButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem Text="Remove untagged images" Click="OnPruneDangling" />
+                        <MenuFlyoutItem Text="Remove all unused images" Click="OnPruneUnused" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <Button Grid.Column="3" Style="{StaticResource AccentButtonStyle}" Click="OnPull">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE896;" FontSize="14" />
+                    <TextBlock Text="Pull image" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <StackPanel x:Name="PullPanel" Grid.Row="2" Grid.ColumnSpan="2" Spacing="6" Visibility="Collapsed">
+            <TextBlock x:Name="PullText" />
+            <ProgressBar x:Name="PullProgress" IsIndeterminate="True" />
+        </StackPanel>
+
+        <Border Grid.Row="3" Style="{StaticResource CardStyle}">
+            <Grid>
+                <ListView x:Name="List" ItemsSource="{x:Bind Rows}" SelectionMode="Single" SelectionChanged="OnSelectionChanged" Padding="0,4">
+                    <ListView.Header>
+                        <Grid ColumnSpacing="12" Padding="16,8,16,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="72" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Repository" Style="{StaticResource ColumnHeaderStyle}" />
+                            <TextBlock Grid.Column="1" Text="Tag" Style="{StaticResource ColumnHeaderStyle}" />
+                            <TextBlock Grid.Column="2" Text="Image ID" Style="{StaticResource ColumnHeaderStyle}" />
+                            <TextBlock Grid.Column="3" Text="Size" Style="{StaticResource ColumnHeaderStyle}" />
+                            <TextBlock Grid.Column="4" Text="Created" Style="{StaticResource ColumnHeaderStyle}" />
+                        </Grid>
+                    </ListView.Header>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:ImageRow">
+                            <Grid ColumnSpacing="12" Padding="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="72" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Repository}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind UsedByText}" Style="{StaticResource SecondaryTextStyle}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Tag}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind ShortId}" Style="{StaticResource MonoTextStyle}" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Size}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="4" Text="{x:Bind Created}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnRunImage" ToolTipService.ToolTip="Run a container">
+                                        <FontIcon Glyph="&#xE768;" FontSize="14" />
+                                    </Button>
+                                    <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnDelete" ToolTipService.ToolTip="Delete">
+                                        <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock x:Name="EmptyText" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Style="{StaticResource SubtitleTextBlockStyle}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="3" Grid.Column="1" Style="{StaticResource CardStyle}">
+            <ScrollViewer Padding="16,12">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="PaneTitle" Text="Select an image" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <StackPanel x:Name="PaneList" />
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</local:EnginePage>

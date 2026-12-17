@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ContainerUI.App/ContainerUI.App.csproj" />
+    <Project Path="src/ContainerUI.Core/ContainerUI.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ContainerUI.Core.Tests/ContainerUI.Core.Tests.csproj" />
+  </Folder>
+</Solution>

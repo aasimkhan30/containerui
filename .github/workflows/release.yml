@@ -1,0 +1,88 @@
+name: Release
+
+# Started by hand from the Actions tab. Bumps the version, builds, tags and publishes a GitHub release.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only the repository owner can cut a release, and only from main.
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Bump version
+        id: version
+        run: |
+          $file = 'Directory.Build.props'
+          $text = Get-Content $file -Raw
+          if ($text -notmatch '<Version>(\d+)\.(\d+)\.(\d+)</Version>') { throw "No <Version> in $file" }
+          [int]$major = $Matches[1]; [int]$minor = $Matches[2]; [int]$patch = $Matches[3]
+          switch ('${{ inputs.bump }}') {
+            'major' { $major++; $minor = 0; $patch = 0 }
+            'minor' { $minor++; $patch = 0 }
+            default { $patch++ }
+          }
+          $version = "$major.$minor.$patch"
+          if (git tag --list "v$version") { throw "Tag v$version already exists" }
+          $text = $text -replace '<Version>\d+\.\d+\.\d+</Version>', "<Version>$version</Version>"
+          Set-Content $file $text -NoNewline
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Releasing $version"
+
+      - name: Test
+        run: dotnet test --project tests/ContainerUI.Core.Tests -c Release
+
+      - name: Publish
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($arch in @('x64', 'arm64')) {
+            $platform = if ($arch -eq 'arm64') { 'ARM64' } else { 'x64' }
+            $out = "publish/ContainerUI-win-$arch"
+            dotnet publish src/ContainerUI.App/ContainerUI.App.csproj -c Release -r "win-$arch" "-p:Platform=$platform" "-p:Version=$version" -o $out
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed for $arch" }
+            if (-not (Test-Path "$out/ContainerUI.pri")) { throw "ContainerUI.pri is missing from the $arch build" }
+            Compress-Archive -Path "$out/*" -DestinationPath "dist/ContainerUI-$version-win-$arch.zip"
+          }
+
+      - name: Commit and tag
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Directory.Build.props
+          git commit -m "Release v$version"
+          git tag -a "v$version" -m "ContainerUI v$version"
+          git push origin HEAD:main
+          git push origin "v$version"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          gh release create "v$version" (Get-ChildItem dist/*.zip).FullName --title "ContainerUI v$version" --generate-notes

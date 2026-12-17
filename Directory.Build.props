@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- The release workflow bumps this value. -->
+    <Version>0.1.0</Version>
+    <Authors>ContainerUI contributors</Authors>
+    <Product>ContainerUI</Product>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

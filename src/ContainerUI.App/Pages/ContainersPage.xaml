@@ -1,0 +1,190 @@
+<local:EnginePage
+    x:Class="ContainerUI.Pages.ContainersPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ContainerUI.Pages"
+    xmlns:controls="using:ContainerUI.Controls">
+
+    <Grid Padding="24,16,24,0" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <StackPanel>
+                <TextBlock Text="Containers" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock x:Name="CountText" Style="{StaticResource SecondaryTextStyle}" />
+            </StackPanel>
+            <Button HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource AccentButtonStyle}" Click="OnRun">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE768;" FontSize="14" />
+                    <TextBlock Text="Run container" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="1" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search containers" QueryIcon="Find" TextChanged="OnSearchChanged" />
+            <ComboBox x:Name="FilterBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnFilterChanged" MinWidth="130">
+                <x:String>All</x:String>
+                <x:String>Running</x:String>
+                <x:String>Stopped</x:String>
+            </ComboBox>
+            <Button Grid.Column="3" Style="{StaticResource ToolbarButtonStyle}" Click="OnRemoveStopped">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                    <TextBlock Text="Remove stopped" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="2" Padding="17,0,17,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="130" />
+                <ColumnDefinition Width="220" />
+                <ColumnDefinition Width="136" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Name" Style="{StaticResource ColumnHeaderStyle}" />
+            <TextBlock Grid.Column="1" Text="Ports" Style="{StaticResource ColumnHeaderStyle}" ToolTipService.ToolTip="Port on this PC → port in the container" />
+            <TextBlock Grid.Column="2" Text="Status" Style="{StaticResource ColumnHeaderStyle}" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="3" Padding="0,0,0,24">
+            <StackPanel>
+                <ItemsControl ItemsSource="{x:Bind Groups}">
+                    <ItemsControl.ItemContainerTransitions>
+                        <TransitionCollection />
+                    </ItemsControl.ItemContainerTransitions>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:ContainerGroup">
+                            <Expander IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                      Padding="0" Margin="0,0,0,8">
+                                <Expander.Header>
+                                    <Grid ColumnSpacing="12" Padding="0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{x:Bind Summary, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Visibility="{x:Bind IsCompose}">
+                                            <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnGroupToggle"
+                                                    ToolTipService.ToolTip="{x:Bind ToggleTip, Mode=OneWay}">
+                                                <FontIcon Glyph="{x:Bind ToggleGlyph, Mode=OneWay}" FontSize="14" />
+                                            </Button>
+                                            <Button Style="{StaticResource RowButtonStyle}" ToolTipService.ToolTip="More">
+                                                <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                                <Button.Flyout>
+                                                    <MenuFlyout>
+                                                        <MenuFlyoutItem Text="Start all" Tag="{x:Bind Self}" Click="OnGroupStart" IsEnabled="{x:Bind AnyStopped, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE768;" /></MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="Stop all" Tag="{x:Bind Self}" Click="OnGroupStop" IsEnabled="{x:Bind AnyRunning, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE71A;" /></MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="Restart all" Tag="{x:Bind Self}" Click="OnGroupRestart">
+                                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;" /></MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="Open project folder" Tag="{x:Bind Self}" Click="OnGroupFolder"
+                                                                        Visibility="{x:Bind FolderVisibility, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE838;" /></MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutSeparator />
+                                                        <MenuFlyoutItem Text="Down: delete containers and networks" Tag="{x:Bind Self}" Click="OnGroupDown">
+                                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                    </MenuFlyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Expander.Header>
+                                <ListView ItemsSource="{x:Bind Rows}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnRowClick" Padding="0,4">
+                                    <ListView.ItemContainerTransitions>
+                                        <TransitionCollection />
+                                    </ListView.ItemContainerTransitions>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="local:ContainerRow">
+                                            <Grid ColumnSpacing="12" Padding="0,8" Background="Transparent"
+                                                  PointerEntered="OnRowPointerEntered" PointerExited="OnRowPointerExited" PointerCanceled="OnRowPointerExited">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="130" />
+                                                    <ColumnDefinition Width="220" />
+                                                    <ColumnDefinition Width="136" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{x:Bind Image}" Style="{StaticResource SecondaryTextStyle}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Ports}" Style="{StaticResource MonoTextStyle}" FontSize="12"
+                                                           VerticalAlignment="Center" IsTextSelectionEnabled="True" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <controls:StatusChip Text="{x:Bind ChipText}" Kind="{x:Bind ChipKind}" />
+                                                    <TextBlock Text="{x:Bind StatusText}" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <StackPanel x:Name="Actions" Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"
+                                                            HorizontalAlignment="Right" Opacity="0">
+                                                    <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnStartStop" ToolTipService.ToolTip="{x:Bind StartStopTip}">
+                                                        <FontIcon Glyph="{x:Bind StartStopGlyph}" FontSize="14" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnTerminal" ToolTipService.ToolTip="Open in terminal"
+                                                            Visibility="{x:Bind TerminalVisibility}">
+                                                        <FontIcon Glyph="&#xE756;" FontSize="14" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource RowButtonStyle}" Tag="{x:Bind Self}" Click="OnLogs" ToolTipService.ToolTip="Logs">
+                                                        <FontIcon Glyph="&#xE8A5;" FontSize="14" />
+                                                    </Button>
+                                                    <Button Style="{StaticResource RowButtonStyle}" ToolTipService.ToolTip="More">
+                                                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                                        <Button.Flyout>
+                                                            <MenuFlyout>
+                                                                <MenuFlyoutItem Text="Restart" Tag="{x:Bind Self}" Click="OnRestart">
+                                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;" /></MenuFlyoutItem.Icon>
+                                                                </MenuFlyoutItem>
+                                                                <MenuFlyoutItem Text="Browse files" Tag="{x:Bind Self}" Click="OnFiles">
+                                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
+                                                                </MenuFlyoutItem>
+                                                                <MenuFlyoutItem Text="Details" Tag="{x:Bind Self}" Click="OnDetails">
+                                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" /></MenuFlyoutItem.Icon>
+                                                                </MenuFlyoutItem>
+                                                                <MenuFlyoutItem Text="Copy ID" Tag="{x:Bind Self}" Click="OnCopyId">
+                                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
+                                                                </MenuFlyoutItem>
+                                                                <MenuFlyoutSeparator />
+                                                                <MenuFlyoutItem Text="Delete" Tag="{x:Bind Self}" Click="OnDelete">
+                                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                                                </MenuFlyoutItem>
+                                                            </MenuFlyout>
+                                                        </Button.Flyout>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </Expander>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <StackPanel x:Name="EmptyPanel" Visibility="Collapsed" Spacing="8" Margin="0,48,0,0" HorizontalAlignment="Center">
+                    <TextBlock x:Name="EmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <Button x:Name="EmptyRunButton" Content="Run container" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnRun" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</local:EnginePage>

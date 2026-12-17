@@ -1,0 +1,123 @@
+<Page
+    x:Class="ContainerUI.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls">
+
+    <Page.Resources>
+        <Style x:Key="SectionStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="0,20,0,4" />
+        </Style>
+        <x:Double x:Key="FieldWidth">320</x:Double>
+    </Page.Resources>
+
+    <ScrollViewer>
+        <StackPanel Padding="24,16,24,32" Spacing="4" MaxWidth="1000" HorizontalAlignment="Stretch">
+            <TextBlock Text="Settings" Style="{StaticResource PageTitleStyle}" />
+
+            <TextBlock Text="General" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard Header="Start with Windows" Description="ContainerUI opens when you sign in to Windows.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7E8;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="LaunchToggle" Toggled="OnGeneralChanged" />
+            </tk:SettingsCard>
+            <tk:SettingsCard Header="Start hidden in the notification area" Description="When ContainerUI starts with Windows, the window stays closed.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8A7;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="TrayToggle" Toggled="OnGeneralChanged" />
+            </tk:SettingsCard>
+            <tk:SettingsCard Header="Keep running when the window is closed" Description="Closing the window leaves ContainerUI in the notification area. Quit from its menu there.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE711;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="CloseToggle" Toggled="OnGeneralChanged" />
+            </tk:SettingsCard>
+            <tk:SettingsCard Header="Theme">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE790;" /></tk:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="ThemeBox" SelectionChanged="OnGeneralChanged" MinWidth="200">
+                    <x:String>Use Windows setting</x:String>
+                    <x:String>Light</x:String>
+                    <x:String>Dark</x:String>
+                </ComboBox>
+            </tk:SettingsCard>
+
+            <TextBlock Text="Container engines" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard Header="Engine to use when ContainerUI starts">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7B8;" /></tk:SettingsCard.HeaderIcon>
+                <ComboBox x:Name="DefaultEngineBox" SelectionChanged="OnEngineChanged" MinWidth="200">
+                    <x:String>Docker Desktop</x:String>
+                    <x:String>Podman</x:String>
+                    <x:String>Docker in WSL</x:String>
+                </ComboBox>
+            </tk:SettingsCard>
+            <tk:SettingsCard Header="Start the engine if it isn't running" Description="When ContainerUI starts, it starts that engine for you.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE768;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="AutoStartToggle" Toggled="OnEngineChanged" />
+            </tk:SettingsCard>
+
+            <tk:SettingsExpander Header="Docker Desktop" Description="Connects through a named pipe.">
+                <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE7B8;" /></tk:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="DockerEnabled" Toggled="OnEngineChanged" />
+                <tk:SettingsExpander.Items>
+                    <tk:SettingsCard Header="Engine address">
+                        <TextBox x:Name="DockerEndpoint" Width="{StaticResource FieldWidth}" FontFamily="{StaticResource MonoFont}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="docker.exe location" Description="Used to start and restart Docker Desktop and to open terminals.">
+                        <TextBox x:Name="DockerCli" Width="{StaticResource FieldWidth}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                </tk:SettingsExpander.Items>
+            </tk:SettingsExpander>
+
+            <tk:SettingsExpander Header="Podman" Description="Connects to a Podman machine through its Docker-compatible named pipe.">
+                <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE7B8;" /></tk:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="PodmanEnabled" Toggled="OnEngineChanged" />
+                <tk:SettingsExpander.Items>
+                    <tk:SettingsCard Header="Machine">
+                        <TextBox x:Name="PodmanMachine" Width="{StaticResource FieldWidth}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="Engine address">
+                        <TextBox x:Name="PodmanEndpoint" Width="{StaticResource FieldWidth}" FontFamily="{StaticResource MonoFont}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="podman.exe location" Description="Used to start and restart the machine and to open terminals.">
+                        <TextBox x:Name="PodmanCli" Width="{StaticResource FieldWidth}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                </tk:SettingsExpander.Items>
+            </tk:SettingsExpander>
+
+            <tk:SettingsExpander Header="Docker in WSL" Description="Connects to Docker running inside a WSL distribution. The distribution needs socat.">
+                <tk:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE756;" /></tk:SettingsExpander.HeaderIcon>
+                <ToggleSwitch x:Name="WslEnabled" Toggled="OnEngineChanged" />
+                <tk:SettingsExpander.Items>
+                    <tk:SettingsCard Header="Distribution">
+                        <ComboBox x:Name="WslDistro" Width="{StaticResource FieldWidth}" IsEditable="True" SelectionChanged="OnEngineChanged" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="Docker socket">
+                        <TextBox x:Name="WslSocket" Width="{StaticResource FieldWidth}" FontFamily="{StaticResource MonoFont}" LostFocus="OnEngineChanged" />
+                    </tk:SettingsCard>
+                </tk:SettingsExpander.Items>
+            </tk:SettingsExpander>
+
+            <TextBlock Text="Terminal" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard Header="Shells to try, in order" Description="Open in terminal starts the first of these the container has, in Windows Terminal.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;" /></tk:SettingsCard.HeaderIcon>
+                <TextBox x:Name="ShellsBox" Width="{StaticResource FieldWidth}" FontFamily="{StaticResource MonoFont}" LostFocus="OnGeneralChanged" />
+            </tk:SettingsCard>
+
+            <TextBlock Text="Logs" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard Header="Show timestamps">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE823;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="TimestampsToggle" Toggled="OnGeneralChanged" />
+            </tk:SettingsCard>
+
+            <TextBlock Text="Notifications" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard Header="Tell me when a container stops unexpectedly" Description="Shows a Windows notification when a container exits with an error you didn't ask for.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEA8F;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="NotifyToggle" Toggled="OnGeneralChanged" />
+            </tk:SettingsCard>
+
+            <TextBlock Text="About" Style="{StaticResource SectionStyle}" />
+            <tk:SettingsCard x:Name="AboutCard" Header="ContainerUI">
+                <tk:SettingsCard.HeaderIcon>
+                    <ImageIcon Source="ms-appx:///Assets/AppIcon.png" />
+                </tk:SettingsCard.HeaderIcon>
+                <HyperlinkButton Content="Source code on GitHub" NavigateUri="https://github.com/aasimkhan30/containerui" />
+            </tk:SettingsCard>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
