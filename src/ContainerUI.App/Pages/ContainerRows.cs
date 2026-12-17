@@ -13,7 +13,10 @@ public sealed partial class ContainerRow(ContainerSummary model)
     public ContainerRow Self => this;
     public string Id => Model.Id;
     public string Name => Model.Name;
-    public string Image => Model.Image;
+    /// <summary>The image name; an image that lost its name shows as a short ID instead of the full digest.</summary>
+    public string Image => Model.Image.StartsWith("sha256:", StringComparison.Ordinal) && Model.Image.Length > 19
+        ? $"{Model.Image[7..19]} (untagged image)"
+        : Model.Image;
     public bool IsRunning => Model.IsRunning;
     public string Ports => Model.Ports.Count == 0 ? "—" : string.Join("\n", Model.Ports.Select(p => p.Label));
     public string StartStopGlyph => IsRunning ? "\uE71A" : "\uE768";
