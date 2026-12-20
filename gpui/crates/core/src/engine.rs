@@ -134,6 +134,7 @@ pub fn connect(config: &EngineConfig) -> Result<Docker> {
     let docker = match config.kind {
         #[cfg(windows)]
         EngineKind::DockerWsl => crate::wsl::connect(config.machine.trim(), endpoint, TIMEOUT_SECS)?,
+        #[cfg(windows)]
         _ if endpoint.starts_with("npipe://") || endpoint.starts_with(r"\\.\pipe\") => {
             Docker::connect_with_named_pipe(endpoint, TIMEOUT_SECS, API_DEFAULT_VERSION)?
         }
