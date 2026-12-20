@@ -109,6 +109,8 @@ pub struct AppState {
     pub unread: usize,
     /// Long-running work, newest first.
     pub jobs: Vec<Job>,
+    /// Whether the tray icon is showing, so closing the window can leave ContainerUI running in it.
+    pub tray: bool,
     next_job: u64,
     /// Containers the user stopped, so their exit isn't reported as unexpected.
     expected_exits: HashSet<String>,
@@ -181,6 +183,7 @@ impl AppState {
             activity: vec![],
             unread: 0,
             jobs: vec![],
+            tray: false,
             next_job: 0,
             expected_exits: HashSet::new(),
             pending: Lists::default(),
@@ -191,6 +194,11 @@ impl AppState {
 
     pub fn is_running(&self) -> bool {
         self.status == EngineStatus::Running
+    }
+
+    /// Whether closing the last window leaves ContainerUI running in the tray.
+    pub fn stays_in_tray(&self) -> bool {
+        self.tray && self.settings.close_to_tray
     }
 
     pub fn current_engine(&self) -> Option<containerui_core::engine::EngineConfig> {

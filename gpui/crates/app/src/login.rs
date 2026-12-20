@@ -13,7 +13,7 @@ fn launcher() -> Result<auto_launch::AutoLaunch> {
 }
 
 /// Whether this copy is a build from a cargo target folder, which shouldn't start at sign-in.
-fn is_dev_build() -> bool {
+pub fn is_dev_build() -> bool {
     cfg!(debug_assertions) || std::env::current_exe().is_ok_and(|p| p.components().any(|c| c.as_os_str() == "target"))
 }
 

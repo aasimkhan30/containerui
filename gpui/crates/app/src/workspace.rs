@@ -473,7 +473,11 @@ impl Workspace {
                 hits.push((n, SearchHit { icon: ui::svg_icon(assets::ENGINE), title: e.name.clone(), detail: "Engine".into(), nav: Nav::ShowEngine(e.id.clone()) }));
             }
         }
+        let tray = self.state.read(cx).tray;
         for e in settings::ENTRIES {
+            if e.id == "close-to-tray" && !tray {
+                continue;
+            }
             if let Some(n) = settings::score(&q, e.title, &format!("setting settings preferences {} {}", e.detail, e.keywords)) {
                 hits.push((n, SearchHit { icon: ui::icon(IconName::Settings), title: e.title.into(), detail: format!("Setting · {}", e.detail), nav: Nav::ShowSetting(e.id) }));
             }

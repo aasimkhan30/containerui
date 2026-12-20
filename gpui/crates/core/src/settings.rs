@@ -25,6 +25,8 @@ pub struct Settings {
     /// Start the default engine when the app opens and it isn't running.
     pub start_engine: bool,
     pub launch_at_login: bool,
+    /// Keep running in the tray when the window is closed, where there is a tray icon.
+    pub close_to_tray: bool,
     /// Shells to try, in order, when opening a terminal in a container.
     pub shells: String,
     pub show_timestamps: bool,
@@ -46,6 +48,7 @@ impl Default for Settings {
             engines,
             start_engine: true,
             launch_at_login: false,
+            close_to_tray: true,
             shells: "bash, sh".into(),
             show_timestamps: true,
             confirm_destructive: true,
@@ -148,5 +151,6 @@ impl Settings {
         if let Some(x) = b("/ShowTimestamps") { self.show_timestamps = x }
         if let Some(x) = b("/AutoStartEngine") { self.start_engine = x }
         if let Some(x) = b("/NotifyOnUnexpectedExit") { self.notify_on_exit = x }
+        if let Some(x) = b("/CloseToTray") { self.close_to_tray = x }
     }
 }

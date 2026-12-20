@@ -34,6 +34,12 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry { id: "login", title: "Open at sign-in", detail: "Start ContainerUI when you sign in to this computer.", keywords: "autostart auto start startup login logon boot launch windows" },
     Entry {
+        id: "close-to-tray",
+        title: "Keep running in the tray",
+        detail: "Closing the window leaves ContainerUI in the tray. Quit from the tray icon's menu.",
+        keywords: "tray notification area system tray indicator close hide background minimize quit",
+    },
+    Entry {
         id: "confirm",
         title: "Ask before deleting",
         detail: "Confirm before deleting containers, images, volumes and networks.",
@@ -80,7 +86,7 @@ pub fn score(query: &str, title: &str, rest: &str) -> Option<u32> {
 }
 
 /// The page's rows, in order: each is one item of the scroll list, so it can be scrolled to.
-const ROWS: [&str; 9] = ["general", "theme", "start-engine", "login", "confirm", "notify-exit", "timestamps", "terminal", "shells"];
+const ROWS: [&str; 10] = ["general", "theme", "start-engine", "login", "close-to-tray", "confirm", "notify-exit", "timestamps", "terminal", "shells"];
 
 pub struct SettingsView {
     state: Entity<AppState>,
@@ -186,6 +192,7 @@ fn field(label: &'static str, input: AnyElement) -> impl IntoElement {
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.state.read(cx).settings.clone();
+        let tray = self.state.read(cx).tray;
         let path = Settings::path().display().to_string();
         let view = cx.entity().downgrade();
         let theme = ui::segmented(
@@ -207,6 +214,12 @@ impl Render for SettingsView {
                 .child(self.row("theme", Self::setting("theme", theme)))
                 .child(self.row("start-engine", self.toggle("start-engine", s.start_engine, cx, |s, v| s.start_engine = v)))
                 .child(self.row("login", self.toggle("login", s.launch_at_login, cx, |s, v| s.launch_at_login = v)))
+                // Only where there is a tray icon to keep running in. The empty row keeps the others' places.
+                .child(if tray {
+                    self.row("close-to-tray", self.toggle("close-to-tray", s.close_to_tray, cx, |s, v| s.close_to_tray = v)).into_any_element()
+                } else {
+                    div().into_any_element()
+                })
                 .child(self.row("confirm", self.toggle("confirm", s.confirm_destructive, cx, |s, v| s.confirm_destructive = v)))
                 .child(self.row("notify-exit", self.toggle("notify-exit", s.notify_on_exit, cx, |s, v| s.notify_on_exit = v)))
                 .child(self.row("timestamps", self.toggle("timestamps", s.show_timestamps, cx, |s, v| s.show_timestamps = v)))
