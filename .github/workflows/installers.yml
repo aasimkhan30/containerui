@@ -1,18 +1,23 @@
 name: Installers
 
 # Builds installers for the GPUI app on Windows, macOS and Linux, and nothing else: no tests or lint.
-# Each run's installers are attached to it as artifacts.
+# Each run's installers are attached to it as artifacts. The Release workflow runs this on every push
+# to main and publishes them; start it from the Actions tab for a build without a release.
 on:
-  push:
-    branches: [main]
-    paths: ["gpui/**", ".github/workflows/installers.yml"]
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp into the installers, such as 1.2.3. Empty keeps the one in Cargo.toml.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Called from Release, github.workflow is "Release", so a hand-started run never cancels a release's builds.
 concurrency:
-  group: installers-${{ github.ref }}
+  group: installers-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,6 +56,16 @@ jobs:
           mkdir -p "$dir"
           curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
           chmod 755 "$dir/AppRun-x86_64"
+
+      # The release's version goes into the workspace's [workspace.package], which both crates use.
+      - name: Set the version
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          perl -0pi -e 's/(\[workspace\.package\]\s*\nversion = )"[^"]*"/$1"$ENV{VERSION}"/' Cargo.toml
+          grep -q "^version = \"$VERSION\"" Cargo.toml || { echo "::error::Couldn't set the version in Cargo.toml"; exit 1; }
 
       - uses: Swatinem/rust-cache@v2
         with:

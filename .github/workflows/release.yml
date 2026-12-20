@@ -1,7 +1,12 @@
 name: Release
 
-# Started by hand from the Actions tab. Bumps the version, builds, tags and publishes a GitHub release.
+# Every push to main publishes a GitHub release with the WinUI app's zips and the GPUI app's installers.
+# The version is the last tag's with the patch bumped. Run it from the Actions tab to bump minor or major.
+# Nothing is committed: the tag holds the version, and the builds are stamped with it.
+# Put [skip release] in a commit message to push without releasing.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       bump:
@@ -18,9 +23,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    # Only the repository owner can cut a release, and only from main.
-    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+  version:
+    # Only the repository owner releases, and only from main.
+    if: >-
+      github.actor == github.repository_owner && github.ref == 'refs/heads/main' &&
+      !contains(github.event.head_commit.message, '[skip release]')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Pick the version
+        id: next
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          major=${major:-0} minor=${minor:-0} patch=${patch:-0}
+          case "$BUMP" in
+            major) major=$((major + 1)) minor=0 patch=0 ;;
+            minor) minor=$((minor + 1)) patch=0 ;;
+            *) patch=$((patch + 1)) ;;
+          esac
+          version="$major.$minor.$patch"
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::Tag v$version already exists"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version (last release: ${last:-none})"
+
+  winui:
+    needs: version
     runs-on: windows-latest
     defaults:
       run:
@@ -28,38 +66,17 @@ jobs:
         working-directory: winui
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-
-      - name: Bump version
-        id: version
-        run: |
-          $file = 'Directory.Build.props'
-          $text = Get-Content $file -Raw
-          if ($text -notmatch '<Version>(\d+)\.(\d+)\.(\d+)</Version>') { throw "No <Version> in $file" }
-          [int]$major = $Matches[1]; [int]$minor = $Matches[2]; [int]$patch = $Matches[3]
-          switch ('${{ inputs.bump }}') {
-            'major' { $major++; $minor = 0; $patch = 0 }
-            'minor' { $minor++; $patch = 0 }
-            default { $patch++ }
-          }
-          $version = "$major.$minor.$patch"
-          if (git tag --list "v$version") { throw "Tag v$version already exists" }
-          $text = $text -replace '<Version>\d+\.\d+\.\d+</Version>', "<Version>$version</Version>"
-          Set-Content $file $text -NoNewline
-          "version=$version" >> $env:GITHUB_OUTPUT
-          Write-Host "Releasing $version"
 
       - name: Test
         run: dotnet test --project tests/ContainerUI.Core.Tests -c Release
 
       - name: Publish
         run: |
-          $version = '${{ steps.version.outputs.version }}'
+          $version = '${{ needs.version.outputs.version }}'
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($arch in @('x64', 'arm64')) {
             $platform = if ($arch -eq 'arm64') { 'ARM64' } else { 'x64' }
@@ -70,20 +87,32 @@ jobs:
             Compress-Archive -Path "$out/*" -DestinationPath "dist/ContainerUI-$version-win-$arch.zip"
           }
 
-      - name: Commit and tag
-        run: |
-          $version = '${{ steps.version.outputs.version }}'
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Directory.Build.props
-          git commit -m "Release v$version"
-          git tag -a "v$version" -m "ContainerUI v$version"
-          git push origin HEAD:main
-          git push origin "v$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ContainerUI-WinUI
+          if-no-files-found: error
+          path: winui/dist/*.zip
 
-      - name: Create GitHub release
+  installers:
+    needs: version
+    uses: ./.github/workflows/installers.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    needs: [version, winui, installers]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          $version = '${{ steps.version.outputs.version }}'
-          gh release create "v$version" (Get-ChildItem dist/*.zip).FullName --title "ContainerUI v$version" --generate-notes
+          ls -l dist
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "ContainerUI v$VERSION" --generate-notes
