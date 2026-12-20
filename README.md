@@ -1,81 +1,54 @@
 # ContainerUI
 
-A small Windows app for working with containers. It runs in the notification area and talks to one container engine at a time:
+A desktop app for your containers. It comes in two versions: a Windows app built with WinUI 3, and a cross-platform app for Windows, macOS and Linux built with Rust and [GPUI](https://www.gpui.rs).
 
-- **Docker Desktop**
-- **Podman** (a Podman machine)
-- **Docker inside WSL** (for example, Docker installed in an Ubuntu distribution)
+![ContainerUI showing two Compose projects and their containers](docs/screenshot.png)
 
-Built with WinUI 3 and .NET 10. Windows 10 (version 2004) or later. Linux containers only.
+## Features
 
-## What it does
+- **Containers**: grouped by Compose project. Start, stop, restart or delete them, or take a whole project down.
+- **Details**: live, searchable logs, environment variables, mounts, a file browser and the inspect JSON.
+- **Terminal**: open a shell inside a running container.
+- **Run**: start a container from an image, with a preview of the `docker run` command.
+- **Images, volumes and networks**: browse, create, delete and clean up.
+- **Engines**: Docker, Docker Desktop, Podman, Docker in WSL, Colima, OrbStack and Apple container.
+- **Tray icon**: open the window, start, restart or switch the engine, and quit. Closing the window keeps the app running there.
+- **Alerts**: a notification when a container stops unexpectedly.
+- **Live**: lists update from the engine's events. The app can start at sign-in and start the engine for you.
 
-- **Containers**, grouped by Compose project: start, stop, restart, delete, and take a whole project down.
-- **Container details**: overview, logs (live, searchable, with timestamps), environment variables (secrets hidden until you ask), mounts, a file browser with upload and download, and the raw inspect JSON.
-- **Open in terminal**: a shell inside the container in Windows Terminal. It tries the shells you list in Settings, in order.
-- **Run a container**: image, name, ports, volumes and folders, environment variables (or import a `.env` file), network, restart policy and command, with a preview of the matching `docker run` command.
-- **Images**, **Volumes** and **Networks**: browse, create, delete and clean up.
-- **Restart the engine** from the title bar or the notification-area menu.
-- Starts with Windows, starts the engine if it isn't running, and tells you when a container stops unexpectedly.
-
-The lists update live from the engine's events.
+The Windows app works with Docker Desktop, Podman and Docker in WSL. The cross-platform app has the tray icon on Linux only for now: it shows in KDE, and in GNOME with the AppIndicator extension, which Ubuntu turns on by default.
 
 ## Install
 
-Download the zip for your PC (`win-x64` or `win-arm64`) from [Releases](https://github.com/aasimkhan30/containerui/releases), extract it anywhere, and run `ContainerUI.exe`. Nothing else needs to be installed.
+Download from [Releases](https://github.com/aasimkhan30/containerui/releases):
 
-### Engine notes
+- **Windows**: the `win-x64` or `win-arm64` zip of the Windows app (extract it and run `ContainerUI.exe`), or the cross-platform app's `setup.exe`.
+- **macOS**: the `.dmg`.
+- **Linux**: the `.deb`, or the `.AppImage` to run without installing.
 
-- **Docker Desktop**: works out of the box.
-- **Podman**: ContainerUI uses the machine's Docker-compatible named pipe. Starting and restarting the machine needs `podman.exe`; set its location in Settings if it isn't on your PATH.
-- **Docker in WSL**: the distribution needs `socat` (`sudo apt install socat`). ContainerUI runs it as root through `wsl.exe` to reach `/var/run/docker.sock`.
+The installers aren't signed yet, so Windows SmartScreen and macOS Gatekeeper warn before the first launch.
 
-## Build from source
+Docker in WSL needs `socat` in the distribution (`sudo apt install socat`). Apple container is reached through [socktainer](https://socktainer.github.io) (`brew install socktainer`).
 
-You need the .NET 10 SDK. From the `winui` folder:
+## Build
+
+Windows app, from `winui` with the .NET 10 SDK:
 
 ```powershell
 dotnet test --project tests/ContainerUI.Core.Tests
 dotnet build src/ContainerUI.App/ContainerUI.App.csproj -p:Platform=x64
 ```
 
-Debug builds never add themselves to Windows startup.
-
-## Cross-platform version (in progress)
-
-The `gpui` folder holds a rewrite in Rust with [GPUI](https://www.gpui.rs) and GPUI Kit, for Windows, macOS and Linux. It covers containers (with logs, files, environment and inspect), images, volumes, networks, running a container and settings, and talks to Docker Desktop, Docker in WSL, Podman, Colima, OrbStack, Apple container or a plain Docker socket. It doesn't yet have the notification-area icon.
-
-On a Mac, Apple container (macOS 26 on Apple silicon) is reached through [socktainer](https://socktainer.github.io), which serves a Docker-compatible API for it: install it with `brew install socktainer`. Its Docker API support is partial, and both projects are young, so some actions may not work there yet.
-
-You need [rustup](https://rustup.rs); the right Rust version is installed on first build. On Linux, GPUI also needs its system libraries (see the GPUI docs). From the `gpui` folder:
+Cross-platform app, from `gpui` with [rustup](https://rustup.rs) (on Linux, also GPUI's system libraries):
 
 ```sh
 cargo test -p containerui-core
 cargo run -p containerui
 ```
 
-While working on the UI, run [bacon](https://dystroy.org/bacon/) instead: it rebuilds and restarts the app every time you save. Install it once with `cargo install --locked bacon`, then run `bacon` in the `gpui` folder. Press `c` for clippy, `t` for tests and `q` to quit.
-
-To build an installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once with `cargo install --locked cargo-packager`, then run `cargo packager --release -p containerui --formats <format>`, with `nsis` on Windows, `dmg` on macOS, or `deb,appimage` on Linux. Installers land in `gpui/target/installers`. The **Installers** workflow builds all of them on every push to `main` that changes `gpui`, and attaches them to the run. They aren't signed yet, so Windows SmartScreen and macOS Gatekeeper warn before the first launch.
-
-It keeps its settings in your config folder (`ContainerUI/settings.json`). On Windows it starts from the WinUI app's engine choices the first time.
-
-## Project layout
-
-- `winui/src/ContainerUI.Core`: engine connections and the Docker Engine API client, with no UI.
-- `winui/src/ContainerUI.App`: the WinUI 3 app.
-- `winui/tests/ContainerUI.Core.Tests`: unit tests for the core.
-- `gpui/crates/core`: the Rust engine connections and API client, with no UI.
-- `gpui/crates/app`: the GPUI app.
-
 ## Releases
 
-Releases of the WinUI app are made by the **Release** workflow in the Actions tab. Only the repository owner can run it. Pick `patch`, `minor` or `major`. The workflow then:
-
-1. Bumps `<Version>` in `winui/Directory.Build.props`.
-2. Tests and publishes self-contained x64 and ARM64 builds.
-3. Commits the bump, tags it `vX.Y.Z` and pushes.
-4. Creates a GitHub release with both zips and generated notes.
+Every push to `main` publishes a release with all the downloads above. The version is the last one with the patch number bumped. To bump the minor or major number, run the **Release** workflow from the Actions tab. To push without releasing, put `[skip release]` in the commit message.
 
 ## License
 
