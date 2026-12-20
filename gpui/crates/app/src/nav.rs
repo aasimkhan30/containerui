@@ -10,6 +10,8 @@ pub enum Section {
     Images,
     Volumes,
     Networks,
+    Engines,
+    Tasks,
     Settings,
 }
 
@@ -33,19 +35,13 @@ pub struct RunPrefill {
 pub enum Nav {
     OpenContainer(String, Option<ContainerTab>),
     Run(RunPrefill),
-    Show(Section),
     ShowImage(String),
     ShowVolume(String),
     ShowNetwork(String),
+    ShowEngine(String),
+    /// A setting, by its ID in [`crate::views::settings::ENTRIES`].
+    ShowSetting(&'static str),
 }
 
-/// Lets table delegates and other non-view code ask the window to navigate.
+/// Lets menus and other non-view code ask the window to navigate.
 pub type Navigate = Rc<dyn Fn(Nav, &mut Window, &mut App)>;
-
-/// A `Navigate` that re-emits through a view's events.
-pub fn emitter<V: EventEmitter<Nav> + 'static>(cx: &Context<V>) -> Navigate {
-    let view = cx.entity().downgrade();
-    Rc::new(move |nav, _, cx| {
-        let _ = view.update(cx, |_, cx| cx.emit(nav));
-    })
-}

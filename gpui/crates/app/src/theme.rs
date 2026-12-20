@@ -1,135 +1,101 @@
-//! The dark palette from the mock (Zed's One Dark), applied over GPUI Kit's dark theme.
+//! GPUI Kit's own light and dark themes, and the names the screens use for their colours.
 
-use gpui_kit::component::{Theme, ThemeMode};
+use std::sync::RwLock;
+
+use containerui_core::settings::Appearance;
+
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 use gpui_kit::*;
 
-pub fn hex(v: u32) -> Hsla {
-    rgb(v).into()
+/// The theme's colours, read whenever the theme changes, so code without a context can use them.
+#[derive(Clone, Copy)]
+struct Colors {
+    chrome: Hsla,
+    panel: Hsla,
+    editor: Hsla,
+    code: Hsla,
+    hover: Hsla,
+    selected: Hsla,
+    border: Hsla,
+    text: Hsla,
+    muted: Hsla,
+    accent: Hsla,
+    green: Hsla,
+    red: Hsla,
+    yellow: Hsla,
+    grey: Hsla,
 }
 
-pub fn hexa(v: u32) -> Hsla {
-    rgba(v).into()
+static COLORS: RwLock<Option<Colors>> = RwLock::new(None);
+
+fn colors() -> Colors {
+    COLORS.read().unwrap().expect("theme::apply runs before anything is drawn")
 }
 
-/// Colours the theme has no slot for.
+/// Colours by what they are for, taken from the theme.
 pub struct Palette;
 
 impl Palette {
-    pub fn chrome() -> Hsla { hex(0x3b414d) }
-    pub fn panel() -> Hsla { hex(0x2f343e) }
-    pub fn editor() -> Hsla { hex(0x282c33) }
-    pub fn hover() -> Hsla { hex(0x363c46) }
-    pub fn selected() -> Hsla { hex(0x454a56) }
-    pub fn border() -> Hsla { hex(0x464b57) }
-    pub fn divider() -> Hsla { hex(0x363c46) }
-    pub fn text() -> Hsla { hex(0xdce0e5) }
-    pub fn text2() -> Hsla { hex(0xc8ccd4) }
-    pub fn muted() -> Hsla { hex(0xa9afbc) }
-    pub fn faint() -> Hsla { hex(0x878a98) }
-    pub fn accent() -> Hsla { hex(0x74ade8) }
-    pub fn on_accent() -> Hsla { hex(0x1e2228) }
-    pub fn green() -> Hsla { hex(0xa1c181) }
-    pub fn green_bg() -> Hsla { hexa(0xa1c18126) }
-    pub fn red() -> Hsla { hex(0xd07277) }
-    pub fn red_text() -> Hsla { hex(0xe2989c) }
-    pub fn red_bg() -> Hsla { hexa(0xd0727726) }
-    pub fn yellow() -> Hsla { hex(0xdec184) }
-    pub fn yellow_bg() -> Hsla { hexa(0xdec18426) }
-    pub fn grey_bg() -> Hsla { hex(0x464b57) }
-    pub fn folder() -> Hsla { hex(0xdec184) }
+    pub fn chrome() -> Hsla { colors().chrome }
+    pub fn panel() -> Hsla { colors().panel }
+    pub fn editor() -> Hsla { colors().editor }
+    /// Behind logs, file previews and other monospaced text.
+    pub fn code() -> Hsla { colors().code }
+    pub fn hover() -> Hsla { colors().hover }
+    pub fn selected() -> Hsla { colors().selected }
+    pub fn border() -> Hsla { colors().border }
+    pub fn divider() -> Hsla { colors().border }
+    pub fn text() -> Hsla { colors().text }
+    pub fn text2() -> Hsla { colors().text.opacity(0.85) }
+    pub fn muted() -> Hsla { colors().muted }
+    pub fn faint() -> Hsla { colors().muted.opacity(0.7) }
+    pub fn accent() -> Hsla { colors().accent }
+    pub fn green() -> Hsla { colors().green }
+    pub fn green_bg() -> Hsla { colors().green.opacity(0.15) }
+    pub fn red() -> Hsla { colors().red }
+    pub fn red_text() -> Hsla { colors().red }
+    pub fn red_bg() -> Hsla { colors().red.opacity(0.15) }
+    pub fn yellow() -> Hsla { colors().yellow }
+    pub fn yellow_bg() -> Hsla { colors().yellow.opacity(0.15) }
+    pub fn grey_bg() -> Hsla { colors().grey }
+    pub fn folder() -> Hsla { colors().yellow }
 }
 
-pub fn apply(cx: &mut App) {
-    Theme::change(ThemeMode::Dark, None, cx);
+/// Switches to GPUI Kit's light or dark theme, keeps only the app's sizes, reads its colours and
+/// redraws every window. For [`Appearance::System`] it follows what the system uses now.
+pub fn apply(appearance: Appearance, cx: &mut App) {
+    let mode = match appearance {
+        Appearance::System => ThemeMode::from(cx.window_appearance()),
+        Appearance::Light => ThemeMode::Light,
+        Appearance::Dark => ThemeMode::Dark,
+    };
+    Theme::change(mode, None, cx);
     Theme::update(cx, |t| {
-    t.font_size = px(13.);
-    t.mono_font_size = px(12.);
-    t.radius = px(4.);
-    t.radius_lg = px(6.);
-    t.shadow = false;
-
-    let c = &mut t.colors;
-    c.background = Palette::editor();
-    c.foreground = Palette::text();
-    c.muted = Palette::hover();
-    c.muted_foreground = Palette::muted();
-    c.border = Palette::border();
-    c.input = Palette::border();
-    c.ring = Palette::accent();
-    c.caret = Palette::text();
-    c.selection = hexa(0x74ade840);
-    c.link = Palette::accent();
-    c.link_hover = hex(0xa5c8f0);
-    c.link_active = Palette::accent();
-
-    c.primary = Palette::accent();
-    c.primary_hover = hex(0x8bbcef);
-    c.primary_active = hex(0x5f9ddf);
-    c.primary_foreground = Palette::on_accent();
-    c.button_primary = Palette::accent();
-    c.button_primary_hover = hex(0x8bbcef);
-    c.button_primary_active = hex(0x5f9ddf);
-    c.button_primary_foreground = Palette::on_accent();
-    c.button_danger = Palette::red();
-    c.button_danger_hover = hex(0xdb878b);
-    c.button_danger_active = hex(0xc25e63);
-    c.button_danger_foreground = Palette::on_accent();
-    c.secondary = Palette::hover();
-    c.secondary_hover = Palette::selected();
-    c.secondary_active = hex(0x4f5563);
-    c.secondary_foreground = Palette::text();
-    c.accent = Palette::selected();
-    c.accent_foreground = Palette::text();
-
-    c.danger = Palette::red();
-    c.danger_hover = hex(0xdb878b);
-    c.danger_active = hex(0xc25e63);
-    c.danger_foreground = Palette::on_accent();
-    c.success = Palette::green();
-    c.success_foreground = Palette::on_accent();
-    c.warning = Palette::yellow();
-    c.warning_foreground = Palette::on_accent();
-    c.info = Palette::accent();
-    c.info_foreground = Palette::on_accent();
-
-    c.title_bar = Palette::chrome();
-    c.title_bar_border = Palette::divider();
-    c.status_bar = Palette::chrome();
-    c.status_bar_border = Palette::border();
-    c.sidebar = Palette::panel();
-    c.sidebar_border = Palette::border();
-    c.sidebar_foreground = Palette::text();
-    c.sidebar_accent = Palette::selected();
-    c.sidebar_accent_foreground = Palette::text();
-    c.sidebar_primary = Palette::accent();
-    c.sidebar_primary_foreground = Palette::on_accent();
-
-    c.tab_bar = Palette::panel();
-    c.tab = Palette::panel();
-    c.tab_active = Palette::editor();
-    c.tab_foreground = Palette::muted();
-    c.tab_active_foreground = Palette::text();
-    c.tab_bar_segmented = Palette::editor();
-
-    c.table = Palette::editor();
-    c.table_head = Palette::editor();
-    c.table_head_foreground = Palette::muted();
-    c.table_hover = Palette::hover();
-    c.table_active = Palette::selected();
-    c.table_active_border = Palette::accent();
-    c.table_even = hex(0x2a2e36);
-    c.table_row_border = hex(0x2f343e);
-
-    c.list = Palette::editor();
-    c.list_hover = Palette::hover();
-    c.list_active = Palette::selected();
-    c.list_active_border = Palette::accent();
-    c.list_even = hex(0x2a2e36);
-    c.list_head = Palette::panel();
-
-    c.popover = Palette::panel();
-    c.popover_foreground = Palette::text();
-    c.switch = hex(0x545a66);
-    c.window_border = Palette::border();
+        // GPUI Kit sizes its components in rems, and its usual text is 0.875 rem: 15 px makes that
+        // VS Code's 13 px.
+        t.font_size = px(15.);
+        t.mono_font_size = px(12.);
+        t.radius = px(4.);
+        t.radius_lg = px(6.);
+        t.shadow = false;
     });
+    let t = cx.theme();
+    *COLORS.write().unwrap() = Some(Colors {
+        chrome: t.title_bar,
+        panel: t.sidebar,
+        editor: t.background,
+        code: t.title_bar,
+        hover: t.list_hover,
+        // The light theme's own selection is nearly white on white.
+        selected: if t.mode.is_dark() { t.list_active } else { t.blue.opacity(0.14) },
+        border: t.border,
+        text: t.foreground,
+        muted: t.muted_foreground,
+        accent: t.blue,
+        green: t.green,
+        red: t.red,
+        yellow: t.yellow,
+        grey: t.muted,
+    });
+    cx.refresh_windows();
 }

@@ -498,27 +498,109 @@ pub async fn prune_images(d: &Docker, all_unused: bool) -> Result<i64> {
 }
 
 /// Pulls an image, reporting each status line.
-pub async fn pull_image(d: &Docker, reference: &str, mut progress: impl FnMut(String) + Send) -> Result<()> {
+/// How far along a pull is, worked out from the per-layer updates Docker sends.
+#[derive(Clone, Debug, Default)]
+pub struct PullProgress {
+    /// Bytes downloaded and extracted, and the size, by layer.
+    layers: HashMap<String, Layer>,
+    /// The last thing Docker said, such as "Waiting".
+    last: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Layer {
+    downloaded: i64,
+    extracted: i64,
+    size: i64,
+}
+
+impl PullProgress {
+    fn update(&mut self, id: Option<&str>, status: &str, current: Option<i64>, total: Option<i64>) {
+        self.last = status.to_string();
+        let Some(id) = id else { return };
+        // Digest and status lines carry an ID that isn't a layer.
+        if !matches!(
+            status,
+            "Pulling fs layer" | "Waiting" | "Downloading" | "Verifying Checksum" | "Download complete" | "Extracting" | "Pull complete" | "Already exists"
+        ) {
+            return;
+        }
+        if status == "Already exists" {
+            self.layers.remove(id);
+            return;
+        }
+        let layer = self.layers.entry(id.to_string()).or_default();
+        if let Some(t) = total.filter(|t| *t > 0) {
+            layer.size = t;
+        }
+        match status {
+            "Downloading" => layer.downloaded = current.unwrap_or(layer.downloaded),
+            "Verifying Checksum" | "Download complete" => layer.downloaded = layer.size,
+            "Extracting" => {
+                layer.downloaded = layer.size;
+                layer.extracted = current.unwrap_or(layer.extracted);
+            }
+            "Pull complete" => {
+                layer.downloaded = layer.size;
+                layer.extracted = layer.size;
+            }
+            _ => {}
+        }
+    }
+
+    /// From 0 to 1, counting downloading and extracting each as half; `None` until a size is known.
+    pub fn fraction(&self) -> Option<f32> {
+        let size: i64 = self.layers.values().map(|l| l.size).sum();
+        if size == 0 {
+            return None;
+        }
+        let done: i64 = self.layers.values().map(|l| l.downloaded.min(l.size) + l.extracted.min(l.size)).sum();
+        Some((done as f64 / (2 * size) as f64).clamp(0., 1.) as f32)
+    }
+
+    /// One line for where the pull is, such as "Downloading 120 MB of 400 MB".
+    pub fn summary(&self) -> String {
+        let size: i64 = self.layers.values().map(|l| l.size).sum();
+        let downloaded: i64 = self.layers.values().map(|l| l.downloaded.min(l.size)).sum();
+        if size > 0 && downloaded < size {
+            format!("Downloading {} of {}", util::format_size(downloaded), util::format_size(size))
+        } else if size > 0 && self.layers.values().any(|l| l.extracted < l.size) {
+            "Extracting".into()
+        } else if self.last.starts_with("Digest") || self.last.starts_with("Status") {
+            "Finishing".into()
+        } else {
+            self.last.clone()
+        }
+    }
+}
+
+pub async fn pull_image(d: &Docker, reference: &str, progress: impl FnMut(&PullProgress) + Send) -> Result<()> {
+    pull(d, reference, progress).await.map_err(|e| {
+        let text = e.to_string();
+        if text.contains("pull access denied") || text.contains("repository does not exist") {
+            let (repo, _) = split_reference(reference);
+            anyhow!(
+                "{repo} isn't in Docker Hub or the registry its name points to. If it was built, committed or loaded on this machine, \
+                 there is nothing to pull. If it's in a private registry, sign in with \"docker login\" first."
+            )
+        } else {
+            e
+        }
+    })
+}
+
+async fn pull(d: &Docker, reference: &str, mut progress: impl FnMut(&PullProgress) + Send) -> Result<()> {
     let (repo, tag) = split_reference(reference);
     let mut s = d.create_image(Some(q::CreateImageOptionsBuilder::new().from_image(&repo).tag(&tag).build()), None, None);
+    let mut state = PullProgress::default();
     while let Some(item) = s.next().await {
         let info = item.friendly()?;
         if let Some(e) = info.error_detail.and_then(|e| e.message) {
             bail!("{e}");
         }
-        let amount = info
-            .progress_detail
-            .and_then(|p| Some((p.current?, p.total.filter(|t| *t > 0)?)))
-            .map(|(c, t)| format!("{} / {}", util::format_size(c), util::format_size(t)))
-            .unwrap_or_default();
-        let line = [info.id.unwrap_or_default(), info.status.unwrap_or_default(), amount]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        if !line.is_empty() {
-            progress(line);
-        }
+        let (current, total) = info.progress_detail.map(|p| (p.current, p.total)).unwrap_or_default();
+        state.update(info.id.as_deref(), info.status.as_deref().unwrap_or_default(), current, total);
+        progress(&state);
     }
     Ok(())
 }
@@ -663,7 +745,8 @@ pub async fn prune_networks(d: &Docker) -> Result<usize> {
 // ---- Run ----
 
 /// Creates a container from the Run form and, if asked, starts it. Returns the new container's ID.
-pub async fn run_container(d: &Docker, req: &RunRequest, host_path: impl Fn(&str) -> String) -> Result<String> {
+/// Creates a container, pulling its image first when it isn't here, and starts it if asked.
+pub async fn run_container(d: &Docker, req: &RunRequest, host_path: impl Fn(&str) -> String, pulling: impl FnMut(&PullProgress) + Send) -> Result<String> {
     let mut exposed = Vec::new();
     let mut bindings: HashMap<String, Option<Vec<ApiPortBinding>>> = HashMap::new();
     for p in req.ports.iter().filter(|p| !p.container.trim().is_empty()) {
@@ -711,7 +794,7 @@ pub async fn run_container(d: &Docker, req: &RunRequest, host_path: impl Fn(&str
         Ok(c) => c,
         // The image isn't here yet: pull it, then try again.
         Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {
-            pull_image(d, &req.image, |_| {}).await?;
+            pull_image(d, &req.image, pulling).await?;
             d.create_container(opts, body).await.friendly()?
         }
         Err(e) => return Err(anyhow!(describe(&e))),
@@ -724,6 +807,23 @@ pub async fn run_container(d: &Docker, req: &RunRequest, host_path: impl Fn(&str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pull_progress_counts_download_and_extract() {
+        let mut p = super::PullProgress::default();
+        assert_eq!(p.fraction(), None);
+        p.update(Some("a"), "Pulling fs layer", None, None);
+        p.update(Some("b"), "Already exists", None, None);
+        p.update(Some("a"), "Downloading", Some(50), Some(100));
+        assert_eq!(p.fraction(), Some(0.25));
+        assert_eq!(p.summary(), "Downloading 50 B of 100 B");
+        p.update(Some("a"), "Download complete", None, None);
+        p.update(Some("a"), "Extracting", Some(100), Some(100));
+        assert_eq!(p.fraction(), Some(1.0));
+        p.update(Some("a"), "Pull complete", None, None);
+        p.update(None, "Digest: sha256:abc", None, None);
+        assert_eq!(p.summary(), "Finishing");
+    }
+
     use super::*;
 
     #[test]

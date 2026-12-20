@@ -47,6 +47,40 @@ pub struct Activity {
     pub at: chrono::DateTime<chrono::Local>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum JobState {
+    Running,
+    Done,
+    Failed(String),
+}
+
+/// Something long-running the app is doing, such as pulling an image or starting the engine.
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub id: u64,
+    pub title: String,
+    /// Where it is, such as "Downloading 120 MB of 400 MB".
+    pub detail: String,
+    /// From 0 to 1, when it can be told.
+    pub progress: Option<f32>,
+    pub state: JobState,
+    pub started: chrono::DateTime<chrono::Local>,
+    pub ended: Option<chrono::DateTime<chrono::Local>>,
+}
+
+/// Reports how a job is going. It can be moved to the engine's runtime and used from there.
+#[derive(Clone)]
+pub struct JobProgress(futures::channel::mpsc::UnboundedSender<(String, Option<f32>)>);
+
+impl JobProgress {
+    pub fn set(&self, detail: impl Into<String>, progress: Option<f32>) {
+        let _ = self.0.unbounded_send((detail.into(), progress));
+    }
+}
+
+/// How many finished jobs the Tasks list keeps.
+const KEEP_FINISHED: usize = 50;
+
 /// Asks the window to show a notification.
 #[derive(Clone, Debug)]
 pub struct Notice {
@@ -73,8 +107,9 @@ pub struct AppState {
     pub busy: HashSet<String>,
     pub activity: Vec<Activity>,
     pub unread: usize,
-    /// Containers removed in this session: (name, image).
-    pub removed: Vec<(String, String)>,
+    /// Long-running work, newest first.
+    pub jobs: Vec<Job>,
+    next_job: u64,
     /// Containers the user stopped, so their exit isn't reported as unexpected.
     expected_exits: HashSet<String>,
     pending: Lists,
@@ -145,7 +180,8 @@ impl AppState {
             busy: HashSet::new(),
             activity: vec![],
             unread: 0,
-            removed: vec![],
+            jobs: vec![],
+            next_job: 0,
             expected_exits: HashSet::new(),
             pending: Lists::default(),
             refresh_task: None,
@@ -323,9 +359,11 @@ impl AppState {
     pub fn start_engine(&mut self, cx: &mut Context<Self>) {
         let hub = self.hub.clone();
         let name = self.current_engine().map(|e| e.name).unwrap_or_default();
+        let (job, _) = self.start_job(format!("Starting {name}"), cx);
         cx.spawn(async move |this, cx| {
             let r = hub.start_current().await;
             let _ = this.update(cx, |this, cx| {
+                this.finish_job(job, r.as_ref().map(|_| ()).map_err(|e| e.to_string()), cx);
                 if let Err(e) = r {
                     this.notify(Tone::Error, format!("Couldn't start {name}: {e}"), cx);
                 }
@@ -337,11 +375,15 @@ impl AppState {
     pub fn restart_engine(&mut self, cx: &mut Context<Self>) {
         let hub = self.hub.clone();
         let name = self.current_engine().map(|e| e.name).unwrap_or_default();
+        let (job, _) = self.start_job(format!("Restarting {name}"), cx);
         cx.spawn(async move |this, cx| {
             let r = hub.restart_current().await;
-            let _ = this.update(cx, |this, cx| match r {
-                Ok(()) => this.notify(Tone::Success, format!("{name} restarted."), cx),
-                Err(e) => this.notify(Tone::Error, format!("Couldn't restart {name}: {e}"), cx),
+            let _ = this.update(cx, |this, cx| {
+                this.finish_job(job, r.as_ref().map(|_| ()).map_err(|e| e.to_string()), cx);
+                match r {
+                    Ok(()) => this.notify(Tone::Success, format!("{name} restarted."), cx),
+                    Err(e) => this.notify(Tone::Error, format!("Couldn't restart {name}: {e}"), cx),
+                }
             });
         })
         .detach();
@@ -356,7 +398,11 @@ impl AppState {
             self.notify(Tone::Error, format!("Couldn't save settings: {e}"), cx);
         }
         self.hub.apply_settings(settings.clone());
+        let restyle = settings.appearance != self.settings.appearance;
         self.settings = settings;
+        if restyle {
+            crate::theme::apply(self.settings.appearance, cx);
+        }
         cx.notify();
     }
 
@@ -378,10 +424,78 @@ impl AppState {
         cx.notify();
     }
 
-    /// Runs an engine operation in the background. `key` marks what is busy; a returned message is shown on success.
-    pub fn perform<F, Fut>(&mut self, key: impl Into<String>, failure: impl Into<String>, op: F, cx: &mut Context<Self>)
+    // ---- Jobs ----
+
+    /// Adds a running job to the Tasks list, and returns its ID and a way to report progress.
+    pub fn start_job(&mut self, title: impl Into<String>, cx: &mut Context<Self>) -> (u64, JobProgress) {
+        let id = self.next_job;
+        self.next_job += 1;
+        self.jobs.insert(0, Job { id, title: title.into(), detail: String::new(), progress: None, state: JobState::Running, started: chrono::Local::now(), ended: None });
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<(String, Option<f32>)>();
+        cx.spawn(async move |this, cx| {
+            while let Some(mut update) = rx.next().await {
+                // Pulls report many times a second; only the latest matters.
+                while let Ok(next) = rx.try_recv() {
+                    update = next;
+                }
+                let alive = this.update(cx, |this, cx| {
+                    if let Some(job) = this.jobs.iter_mut().find(|j| j.id == id && j.state == JobState::Running) {
+                        (job.detail, job.progress) = update;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+            }
+        })
+        .detach();
+        cx.notify();
+        (id, JobProgress(tx))
+    }
+
+    pub fn finish_job(&mut self, id: u64, result: Result<(), String>, cx: &mut Context<Self>) {
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.id == id) {
+            job.state = match result {
+                Ok(()) => JobState::Done,
+                Err(e) => JobState::Failed(e),
+            };
+            job.ended = Some(chrono::Local::now());
+            job.progress = None;
+            job.detail.clear();
+        }
+        let mut finished = 0;
+        self.jobs.retain(|j| j.state == JobState::Running || {
+            finished += 1;
+            finished <= KEEP_FINISHED
+        });
+        cx.notify();
+    }
+
+    pub fn running_jobs(&self) -> usize {
+        self.jobs.iter().filter(|j| j.state == JobState::Running).count()
+    }
+
+    pub fn clear_finished_jobs(&mut self, cx: &mut Context<Self>) {
+        self.jobs.retain(|j| j.state == JobState::Running);
+        cx.notify();
+    }
+
+    /// Runs an engine operation in the background and lists it under Tasks. `key` marks what is
+    /// busy; a returned message is shown on success.
+    pub fn perform<F, Fut>(&mut self, key: impl Into<String>, title: impl Into<String>, failure: impl Into<String>, op: F, cx: &mut Context<Self>)
     where
         F: FnOnce(Docker) -> Fut + Send + 'static,
+        Fut: Future<Output = anyhow::Result<Option<String>>> + Send + 'static,
+    {
+        self.perform_tracked(key, title, failure, move |d, _| op(d), cx);
+    }
+
+    /// [`Self::perform`], for an operation that reports its progress.
+    pub fn perform_tracked<F, Fut>(&mut self, key: impl Into<String>, title: impl Into<String>, failure: impl Into<String>, op: F, cx: &mut Context<Self>)
+    where
+        F: FnOnce(Docker, JobProgress) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<Option<String>>> + Send + 'static,
     {
         let key = key.into();
@@ -390,12 +504,14 @@ impl AppState {
             self.notify(Tone::Error, format!("{failure}: the engine isn't running."), cx);
             return;
         };
+        let (job, progress) = self.start_job(title, cx);
         self.busy.insert(key.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let r = containerui_core::run(async move { op(docker).await }).await;
+            let r = containerui_core::run(async move { op(docker, progress).await }).await;
             let _ = this.update(cx, |this, cx| {
                 this.busy.remove(&key);
+                this.finish_job(job, r.as_ref().map(|_| ()).map_err(|e| e.to_string()), cx);
                 match r {
                     Ok(Some(msg)) => this.notify(Tone::Success, msg, cx),
                     Ok(None) => {}
@@ -412,13 +528,13 @@ impl AppState {
 
     pub fn start_container(&mut self, id: &str, cx: &mut Context<Self>) {
         let (id, name) = (id.to_string(), self.name_of(id));
-        self.perform(id.clone(), format!("Couldn't start {name}"), move |d| async move { api::start_container(&d, &id).await.map(|_| None) }, cx);
+        self.perform(id.clone(), format!("Starting {name}"), format!("Couldn't start {name}"), move |d| async move { api::start_container(&d, &id).await.map(|_| None) }, cx);
     }
 
     pub fn stop_container(&mut self, id: &str, cx: &mut Context<Self>) {
         self.expected_exits.insert(id.to_string());
         let (id, name) = (id.to_string(), self.name_of(id));
-        self.perform(id.clone(), format!("Couldn't stop {name}"), move |d| async move { api::stop_container(&d, &id).await.map(|_| None) }, cx);
+        self.perform(id.clone(), format!("Stopping {name}"), format!("Couldn't stop {name}"), move |d| async move { api::stop_container(&d, &id).await.map(|_| None) }, cx);
     }
 
     pub fn restart_container(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -426,6 +542,7 @@ impl AppState {
         let (id, name) = (id.to_string(), self.name_of(id));
         self.perform(
             id.clone(),
+            format!("Restarting {name}"),
             format!("Couldn't restart {name}"),
             move |d| async move { api::restart_container(&d, &id).await.map(|_| Some(format!("{name} restarted."))) },
             cx,
@@ -433,25 +550,10 @@ impl AppState {
     }
 
     pub fn remove_container(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(c) = self.container(id) {
-            self.removed.insert(0, (c.name.clone(), c.image.clone()));
-            self.removed.truncate(10);
-        }
         self.expected_exits.insert(id.to_string());
         let (id, name) = (id.to_string(), self.name_of(id));
-        self.perform(id.clone(), format!("Couldn't delete {name}"), move |d| async move {
+        self.perform(id.clone(), format!("Deleting {name}"), format!("Couldn't delete {name}"), move |d| async move {
             api::remove_container(&d, &id, true).await.map(|_| Some(format!("{name} deleted.")))
-        }, cx);
-    }
-
-    pub fn prune_containers(&mut self, cx: &mut Context<Self>) {
-        self.perform("prune-containers", "Couldn't remove stopped containers", |d| async move {
-            let n = api::prune_containers(&d).await?;
-            Ok(Some(match n {
-                0 => "There were no stopped containers to remove.".into(),
-                1 => "Removed 1 stopped container.".into(),
-                n => format!("Removed {n} stopped containers."),
-            }))
         }, cx);
     }
 
@@ -464,7 +566,8 @@ impl AppState {
         }
         let key = format!("project:{project}");
         let failure = format!("Couldn't {} {project}", action.verb());
-        self.perform(key, failure, move |d| async move {
+        let title = format!("{} {project}", action.doing());
+        self.perform(key, title, failure, move |d| async move {
             match action {
                 ComposeAction::Start => api::compose_start(&d, &project).await.map(|_| None),
                 ComposeAction::Stop => api::compose_stop(&d, &project).await.map(|_| None),
@@ -497,6 +600,15 @@ pub enum ComposeAction {
 }
 
 impl ComposeAction {
+    fn doing(self) -> &'static str {
+        match self {
+            Self::Start => "Starting",
+            Self::Stop => "Stopping",
+            Self::Restart => "Restarting",
+            Self::Down => "Taking down",
+        }
+    }
+
     fn verb(self) -> &'static str {
         match self {
             Self::Start => "start",

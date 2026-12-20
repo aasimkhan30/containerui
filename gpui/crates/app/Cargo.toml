@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "Manage containers, images, volumes and networks"
 
+build = "build.rs"
+
 [[bin]]
 name = "containerui"
 path = "src/main.rs"
@@ -18,3 +20,24 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 auto-launch = "0.6"
 tokio = { version = "1", features = ["rt"] }
 dirs = "6"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Installers, made with cargo-packager: `cargo packager --release -p containerui --formats <format>`.
+[package.metadata.packager]
+product-name = "ContainerUI"
+identifier = "dev.containerui.app"
+description = "Manage containers, images, volumes and networks"
+category = "DeveloperTool"
+before-packaging-command = "cargo build --release -p containerui"
+out-dir = "../../target/installers"
+icons = ["assets/icon.png", "assets/icon.ico"]
+binaries = [{ path = "containerui", main = true }]
+
+[package.metadata.packager.nsis]
+# Installed for the current user, so no admin prompt; adds a Start menu shortcut.
+installer-mode = "currentUser"
+
+[package.metadata.packager.macos]
+minimum-system-version = "12.0"

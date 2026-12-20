@@ -1,0 +1,24 @@
+# Run `bacon` in this folder for a live-reloading app: every save rebuilds it
+# and restarts it. Press `c` for clippy, `t` for tests, `q` to quit.
+# Install bacon once with `cargo install --locked bacon`.
+
+default_job = "dev"
+
+[jobs.dev]
+command = ["cargo", "run", "-p", "containerui"]
+need_stdout = true
+allow_warnings = true
+background = false
+on_change_strategy = "kill_then_restart"
+
+[jobs.clippy]
+command = ["cargo", "clippy", "--workspace", "--all-targets"]
+need_stdout = false
+
+[jobs.test]
+command = ["cargo", "test", "-p", "containerui-core"]
+need_stdout = true
+
+[keybindings]
+c = "job:clippy"
+t = "job:test"

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- The sidebar toggle while the sidebar is shown: a window with its left panel filled in. -->
+  <path fill-rule="evenodd" d="M3.5 2h9A2.5 2.5 0 0 1 15 4.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 11.5v-7A2.5 2.5 0 0 1 3.5 2Zm0 1.25c-.69 0-1.25.56-1.25 1.25v7c0 .69.56 1.25 1.25 1.25h9c.69 0 1.25-.56 1.25-1.25v-7c0-.69-.56-1.25-1.25-1.25h-9Z"/>
+  <rect x="3.25" y="4.25" width="2.5" height="7.5" rx="0.75"/>
+</svg>

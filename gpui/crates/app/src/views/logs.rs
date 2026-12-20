@@ -303,5 +303,5 @@ impl Render for LogsView {
 }
 
 fn hex_bg() -> Hsla {
-    crate::theme::hex(0x21252b)
+    Palette::code()
 }

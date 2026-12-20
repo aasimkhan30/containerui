@@ -43,7 +43,9 @@ Debug builds never add themselves to Windows startup.
 
 ## Cross-platform version (in progress)
 
-The `gpui` folder holds a rewrite in Rust with [GPUI](https://www.gpui.rs) and GPUI Kit, for Windows, macOS and Linux. It covers containers (with logs, files, environment and inspect), images, volumes, networks, running a container and settings, and talks to Docker Desktop, Docker in WSL, Podman, Colima, OrbStack or a plain Docker socket. It doesn't yet have the notification-area icon.
+The `gpui` folder holds a rewrite in Rust with [GPUI](https://www.gpui.rs) and GPUI Kit, for Windows, macOS and Linux. It covers containers (with logs, files, environment and inspect), images, volumes, networks, running a container and settings, and talks to Docker Desktop, Docker in WSL, Podman, Colima, OrbStack, Apple container or a plain Docker socket. It doesn't yet have the notification-area icon.
+
+On a Mac, Apple container (macOS 26 on Apple silicon) is reached through [socktainer](https://socktainer.github.io), which serves a Docker-compatible API for it: install it with `brew install socktainer`. Its Docker API support is partial, and both projects are young, so some actions may not work there yet.
 
 You need [rustup](https://rustup.rs); the right Rust version is installed on first build. On Linux, GPUI also needs its system libraries (see the GPUI docs). From the `gpui` folder:
 
@@ -51,6 +53,10 @@ You need [rustup](https://rustup.rs); the right Rust version is installed on fir
 cargo test -p containerui-core
 cargo run -p containerui
 ```
+
+While working on the UI, run [bacon](https://dystroy.org/bacon/) instead: it rebuilds and restarts the app every time you save. Install it once with `cargo install --locked bacon`, then run `bacon` in the `gpui` folder. Press `c` for clippy, `t` for tests and `q` to quit.
+
+To build an installer, install [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) once with `cargo install --locked cargo-packager`, then run `cargo packager --release -p containerui --formats <format>`, with `nsis` on Windows, `dmg` on macOS, or `deb,appimage` on Linux. Installers land in `gpui/target/installers`. The **Installers** workflow builds all of them on every push to `main` that changes `gpui`, and attaches them to the run. They aren't signed yet, so Windows SmartScreen and macOS Gatekeeper warn before the first launch.
 
 It keeps its settings in your config folder (`ContainerUI/settings.json`). On Windows it starts from the WinUI app's engine choices the first time.
 

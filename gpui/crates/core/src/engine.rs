@@ -18,6 +18,8 @@ pub enum EngineKind {
     Docker,
     Colima,
     OrbStack,
+    /// Apple's `container` (macOS on Apple silicon), reached through socktainer's Docker-compatible API.
+    AppleContainer,
 }
 
 impl EngineKind {
@@ -29,6 +31,7 @@ impl EngineKind {
             Self::Docker => "Docker",
             Self::Colima => "Colima",
             Self::OrbStack => "OrbStack",
+            Self::AppleContainer => "Apple container",
         }
     }
 
@@ -36,6 +39,7 @@ impl EngineKind {
     pub fn cli(self) -> &'static str {
         match self {
             Self::Podman => "podman",
+            Self::AppleContainer => "container",
             _ => "docker",
         }
     }
@@ -82,6 +86,7 @@ fn cfg(kind: EngineKind, endpoint: String, machine: &str) -> EngineConfig {
         EngineKind::Docker => "docker",
         EngineKind::Colima => "colima",
         EngineKind::OrbStack => "orbstack",
+        EngineKind::AppleContainer => "apple-container",
     };
     EngineConfig { id: id.into(), kind, name: kind.label().into(), enabled: true, endpoint, machine: machine.into(), cli_path: String::new() }
 }
@@ -96,7 +101,7 @@ pub fn default_engines() -> Vec<EngineConfig> {
             cfg(EngineKind::Podman, "npipe:////./pipe/podman-machine-default".into(), "podman-machine-default"),
         ]
     } else if cfg!(target_os = "macos") {
-        vec![
+        let mut list = vec![
             cfg(EngineKind::DockerDesktop, format!("unix://{h}/.docker/run/docker.sock"), ""),
             cfg(EngineKind::OrbStack, format!("unix://{h}/.orbstack/run/docker.sock"), ""),
             cfg(EngineKind::Colima, format!("unix://{h}/.colima/default/docker.sock"), "default"),
@@ -105,7 +110,12 @@ pub fn default_engines() -> Vec<EngineConfig> {
                 format!("unix://{h}/.local/share/containers/podman/machine/podman.sock"),
                 "podman-machine-default",
             ),
-        ]
+        ];
+        // Apple's container runs only on Apple silicon.
+        if cfg!(target_arch = "aarch64") {
+            list.push(cfg(EngineKind::AppleContainer, format!("unix://{h}/.socktainer/container.sock"), ""));
+        }
+        list
     } else {
         let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".into());
         vec![
@@ -150,6 +160,27 @@ pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::C
     cmd
 }
 
+/// Looks for a command-line tool on PATH and, on macOS, where Homebrew and the engines' own
+/// installers put them: an app opened from the Finder gets a PATH without those folders.
+pub fn find_tool(name: &str) -> Option<PathBuf> {
+    if let Some(p) = find_on_path(name) {
+        return Some(p);
+    }
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let h = home();
+    ["/opt/homebrew/bin".to_string(), "/usr/local/bin".into(), format!("{h}/.orbstack/bin"), format!("{h}/.local/bin")]
+        .into_iter()
+        .map(|dir| Path::new(&dir).join(name))
+        .find(|p| p.is_file())
+}
+
+/// [`find_tool`], or an error that says what to install.
+fn require_tool(name: &str, install: &str) -> Result<PathBuf> {
+    find_tool(name).ok_or_else(|| anyhow!("{name} wasn't found. {install}"))
+}
+
 /// Looks for an executable on PATH.
 pub fn find_on_path(name: &str) -> Option<PathBuf> {
     let exts: Vec<String> = if cfg!(windows) { vec![".exe".into(), String::new()] } else { vec![String::new()] };
@@ -180,9 +211,10 @@ impl EngineConfig {
                 _ => Path::new(&pf).join(r"Docker\Docker\resources\bin\docker.exe"),
             }));
         } else if cfg!(target_os = "macos") {
-            for dir in ["/usr/local/bin", "/opt/homebrew/bin", "/opt/podman/bin", "/Applications/Docker.app/Contents/Resources/bin"] {
+            for dir in ["/opt/podman/bin", "/Applications/Docker.app/Contents/Resources/bin"] {
                 candidates.push(Some(Path::new(dir).join(name)));
             }
+            candidates.push(find_tool(name));
         }
         first_existing(&candidates)
     }
@@ -208,8 +240,15 @@ impl EngineConfig {
                 let cli = self.require_cli()?;
                 run_ok(&cli, &["machine", "start", &self.machine], 300).await
             }
-            EngineKind::Colima => run_ok("colima", &["start", "--profile", self.machine_or("default")], 300).await,
-            EngineKind::OrbStack => run_ok("orb", &["start"], 120).await,
+            EngineKind::Colima => {
+                let colima = require_tool("colima", "Install it with: brew install colima")?;
+                run_ok(&colima, &["start", "--profile", self.machine_or("default")], 300).await
+            }
+            EngineKind::OrbStack => match find_tool("orb") {
+                Some(orb) => run_ok(&orb, &["start"], 120).await,
+                None => open_app("OrbStack"),
+            },
+            EngineKind::AppleContainer => self.start_apple_container().await,
             EngineKind::Docker => run_ok("pkexec", &["systemctl", "start", "docker"], 120).await,
             EngineKind::DockerDesktop => {
                 let cli = self.require_cli();
@@ -237,8 +276,21 @@ impl EngineConfig {
                 }
                 run_ok(&cli, &["machine", "start", &self.machine], 300).await
             }
-            EngineKind::Colima => run_ok("colima", &["restart", "--profile", self.machine_or("default")], 300).await,
-            EngineKind::OrbStack => run_ok("orb", &["restart"], 120).await,
+            EngineKind::Colima => {
+                let colima = require_tool("colima", "Install it with: brew install colima")?;
+                run_ok(&colima, &["restart", "--profile", self.machine_or("default")], 300).await
+            }
+            EngineKind::OrbStack => {
+                let orb = require_tool("orb", "Open OrbStack once so it installs its command-line tools.")?;
+                run_ok(&orb, &["restart"], 120).await
+            }
+            EngineKind::AppleContainer => {
+                let container = self.require_cli()?;
+                // socktainer goes with the services it talks to.
+                let _ = run("pkill", &["-x", "socktainer"], 10).await;
+                run_ok(&container, &["system", "stop"], 120).await?;
+                self.start_apple_container().await
+            }
             EngineKind::Docker => run_ok("pkexec", &["systemctl", "restart", "docker"], 120).await,
             EngineKind::DockerDesktop => {
                 let cli = self.require_cli()?;
@@ -265,16 +317,40 @@ impl EngineConfig {
                 } else if r.stdout.contains("NOSOCKET") {
                     Some(format!("Docker isn't running in {} ({} wasn't found).", self.machine, self.endpoint))
                 } else if !r.ok {
-                    Some(format!("The WSL distro \"{}\" couldn't be started. Check its name in Settings.", self.machine))
+                    Some(format!("The WSL distro \"{}\" couldn't be started. Check its name on the engine's page under Engines.", self.machine))
                 } else {
                     None
                 }
             }
+            EngineKind::AppleContainer if self.find_cli().is_none() => {
+                Some("Apple's container tool wasn't found. Install it from github.com/apple/container (macOS 26 on Apple silicon).".into())
+            }
+            EngineKind::AppleContainer if find_tool("socktainer").is_none() => Some(
+                "ContainerUI reaches Apple container through socktainer, which isn't installed. Install it with: brew install socktainer".into(),
+            ),
             EngineKind::Podman if !cfg!(target_os = "linux") && self.find_cli().is_none() => {
-                Some("podman wasn't found, so ContainerUI can't start or restart Podman. Set its location in Settings.".into())
+                Some("podman wasn't found, so ContainerUI can't start or restart Podman. Set its location on the engine's page under Engines.".into())
             }
             _ => None,
         }
+    }
+
+    /// Starts Apple's container services, then socktainer, which serves the Docker API on their behalf.
+    async fn start_apple_container(&self) -> Result<()> {
+        let container = self.require_cli()?;
+        let socktainer = require_tool("socktainer", "ContainerUI reaches Apple container through it. Install it with: brew install socktainer")?;
+        run_ok(&container, &["system", "start"], 180).await?;
+        let socket = self.endpoint.trim().trim_start_matches("unix://").to_string();
+        if !Path::new(&socket).exists() {
+            // A daemon: it keeps running after ContainerUI quits, like the engines' own background services.
+            std::process::Command::new(socktainer)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("Couldn't start socktainer.")?;
+        }
+        Ok(())
     }
 
     fn machine_or<'a>(&'a self, fallback: &'a str) -> &'a str {
@@ -282,7 +358,7 @@ impl EngineConfig {
     }
 
     fn require_cli(&self) -> Result<PathBuf> {
-        self.find_cli().ok_or_else(|| anyhow!("{} wasn't found. Set its location in Settings.", self.kind.cli()))
+        self.find_cli().ok_or_else(|| anyhow!("{} wasn't found. Set its location on the engine's page under Engines.", self.kind.cli()))
     }
 
     async fn wsl_root(&self, script: &str, timeout: u64) -> Result<()> {
@@ -302,7 +378,8 @@ impl EngineConfig {
             _ => {
                 let cli = self.require_cli()?;
                 // podman uses its default machine connection; docker is pointed at this engine's endpoint.
-                let mut args = if self.kind == EngineKind::Podman { vec![] } else { vec!["-H".to_string(), self.endpoint.clone()] };
+                // `container` talks to Apple's own services, not the socket.
+                let mut args = if matches!(self.kind, EngineKind::Podman | EngineKind::AppleContainer) { vec![] } else { vec!["-H".to_string(), self.endpoint.clone()] };
                 args.extend(exec);
                 Ok((cli.to_string_lossy().into_owned(), args))
             }
@@ -322,6 +399,12 @@ impl EngineConfig {
             _ => path.into(),
         }
     }
+}
+
+/// Opens a macOS app by name.
+fn open_app(name: &str) -> Result<()> {
+    std::process::Command::new("open").args(["-a", name]).spawn().with_context(|| format!("{name} isn't installed."))?;
+    Ok(())
 }
 
 fn open_docker_desktop() -> Result<()> {

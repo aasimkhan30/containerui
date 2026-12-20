@@ -1,9 +1,9 @@
-//! Settings: general behaviour, engines and the terminal.
+//! Settings: general behaviour and the terminal. Engines are set up on their own pages.
 
-use containerui_core::engine::EngineKind;
-use containerui_core::settings::Settings;
+use std::time::Duration;
+
+use containerui_core::settings::{Appearance, Settings};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, h_flex, v_flex};
@@ -15,61 +15,117 @@ use crate::state::AppState;
 use crate::theme::Palette;
 use crate::ui;
 
-struct EngineInputs {
-    id: String,
-    endpoint: Entity<InputState>,
-    machine: Entity<InputState>,
-    cli: Entity<InputState>,
+/// A setting the search can find: what it is called, what it does, and other words for it.
+pub struct Entry {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub detail: &'static str,
+    pub keywords: &'static str,
 }
+
+/// Every setting on the page, in the order shown.
+pub const ENTRIES: &[Entry] = &[
+    Entry { id: "theme", title: "Theme", detail: "Light, dark, or the same as this computer.", keywords: "appearance colour color dark light mode system" },
+    Entry {
+        id: "start-engine",
+        title: "Start the engine when ContainerUI opens",
+        detail: "If the default engine isn't running, start it.",
+        keywords: "auto start startup launch engine boot docker",
+    },
+    Entry { id: "login", title: "Open at sign-in", detail: "Start ContainerUI when you sign in to this computer.", keywords: "autostart auto start startup login logon boot launch windows" },
+    Entry {
+        id: "confirm",
+        title: "Ask before deleting",
+        detail: "Confirm before deleting containers, images, volumes and networks.",
+        keywords: "confirm confirmation delete remove prompt safety warn",
+    },
+    Entry {
+        id: "notify-exit",
+        title: "Tell me when a container stops unexpectedly",
+        detail: "Shows a system notification when a container exits with an error.",
+        keywords: "notification notify alert exit crash stop",
+    },
+    Entry { id: "timestamps", title: "Show timestamps in logs", detail: "New log tabs start with timestamps shown.", keywords: "time date logs" },
+    Entry { id: "shells", title: "Shells to try", detail: "Opening a shell in a running container.", keywords: "terminal shell bash sh zsh exec console" },
+];
+
+/// How well `text` answers `query`, or `None` when it doesn't. Every word of the query has to be
+/// found; a match at the start of the title counts most, then the start of a word, then anywhere.
+pub fn score(query: &str, title: &str, rest: &str) -> Option<u32> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    let title = title.to_lowercase();
+    let all = format!("{title} {}", rest.to_lowercase());
+    let starts_word = |hay: &str, w: &str| hay.split(|c: char| !c.is_alphanumeric()).any(|word| word.starts_with(w));
+    let mut total = 0;
+    for w in q.split_whitespace() {
+        total += if starts_word(&title, w) {
+            30
+        } else if title.contains(w) {
+            20
+        } else if starts_word(&all, w) {
+            10
+        } else if all.contains(w) {
+            4
+        } else {
+            return None;
+        };
+    }
+    if title.starts_with(&q) {
+        total += 50;
+    }
+    Some(total)
+}
+
+/// The page's rows, in order: each is one item of the scroll list, so it can be scrolled to.
+const ROWS: [&str; 9] = ["general", "theme", "start-engine", "login", "confirm", "notify-exit", "timestamps", "terminal", "shells"];
 
 pub struct SettingsView {
     state: Entity<AppState>,
-    engines: Vec<EngineInputs>,
     shells: Entity<InputState>,
     scroll: ScrollHandle,
+    /// The row a search just jumped to, lit for a moment.
+    highlight: Option<&'static str>,
+    _clear: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<Nav> for SettingsView {}
 
-const SECTIONS: [&str; 3] = ["general", "engines", "terminal"];
-
 impl SettingsView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = state.read(cx).settings.clone();
         let mut subs = vec![cx.observe(&state, |_, _, cx| cx.notify())];
-        let mut engines = vec![];
-        for e in &settings.engines {
-            let endpoint = cx.new(|cx| InputState::new(window, cx).placeholder("Endpoint").default_value(e.endpoint.clone()));
-            let machine = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(if e.kind == EngineKind::DockerWsl { "WSL distro, such as Ubuntu" } else { "Machine (optional)" })
-                    .default_value(e.machine.clone())
-            });
-            let cli = cx.new(|cx| InputState::new(window, cx).placeholder("Found on PATH").default_value(e.cli_path.clone()));
-            for input in [&endpoint, &machine, &cli] {
-                subs.push(cx.subscribe(input, |this, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.save_inputs(cx);
-                    }
-                }));
-            }
-            engines.push(EngineInputs { id: e.id.clone(), endpoint, machine, cli });
-        }
         let shells = cx.new(|cx| InputState::new(window, cx).placeholder("bash, sh").default_value(settings.shells.clone()));
         subs.push(cx.subscribe(&shells, |this, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                 this.save_inputs(cx);
             }
         }));
-        Self { state, engines, shells, scroll: ScrollHandle::new(), _subs: subs }
+        Self { state, shells, scroll: ScrollHandle::new(), highlight: None, _clear: None, _subs: subs }
     }
 
-    pub fn scroll_to(&mut self, section: &str, cx: &mut Context<Self>) {
-        if let Some(ix) = SECTIONS.iter().position(|s| *s == section) {
+    /// Scrolls a section or a setting into view.
+    pub fn scroll_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(ix) = ROWS.iter().position(|r| *r == id) {
             self.scroll.scroll_to_item(ix);
             cx.notify();
         }
+    }
+
+    /// Scrolls to a setting and lights it up for a moment, so the eye finds it.
+    pub fn reveal(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.scroll_to(id, cx);
+        self.highlight = ROWS.iter().find(|r| **r == id).copied();
+        self._clear = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1600)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.highlight = None;
+                cx.notify();
+            });
+        }));
     }
 
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
@@ -82,115 +138,44 @@ impl SettingsView {
     }
 
     fn save_inputs(&mut self, cx: &mut Context<Self>) {
-        let values: Vec<(String, String, String, String)> = self
-            .engines
-            .iter()
-            .map(|e| (e.id.clone(), e.endpoint.read(cx).value().trim().to_string(), e.machine.read(cx).value().trim().to_string(), e.cli.read(cx).value().trim().to_string()))
-            .collect();
         let shells = self.shells.read(cx).value().trim().to_string();
         self.update(cx, move |s| {
-            for (id, endpoint, machine, cli) in values {
-                if let Some(e) = s.engines.iter_mut().find(|e| e.id == id) {
-                    e.endpoint = endpoint;
-                    e.machine = machine;
-                    e.cli_path = cli;
-                }
-            }
             s.shells = if shells.is_empty() { "bash, sh".into() } else { shells };
         });
     }
 
-    fn toggle(&self, id: &'static str, label: &'static str, detail: &'static str, on: bool, cx: &mut Context<Self>, set: fn(&mut Settings, bool)) -> impl IntoElement {
+    /// One row of the page, with room around it for the highlight.
+    fn row(&self, id: &'static str, content: impl IntoElement) -> Div {
+        let lit = self.highlight == Some(id);
+        div().max_w(px(776.)).pl(px(16.)).child(
+            div().px(px(8.)).rounded(px(6.)).when(lit, |d| d.bg(Palette::accent().opacity(0.14))).child(content),
+        )
+    }
+
+    fn setting(entry: &'static str, control: impl IntoElement) -> impl IntoElement {
+        let e = ENTRIES.iter().find(|e| e.id == entry).expect("every row has an entry");
         h_flex()
             .gap(px(16.))
             .py(px(10.))
             .border_b_1()
             .border_color(Palette::divider())
-            .child(v_flex().flex_1().gap(px(2.)).child(div().child(label)).child(ui::muted(detail).text_size(px(12.))))
-            .child(Switch::new(id).checked(on).accessibility_label(label).on_click(cx.listener(move |this, v: &bool, _, cx| {
+            .child(v_flex().flex_1().gap(px(2.)).child(div().child(e.title)).child(ui::muted(e.detail).text_size(px(12.))))
+            .child(control)
+    }
+
+    fn toggle(&self, id: &'static str, on: bool, cx: &mut Context<Self>, set: fn(&mut Settings, bool)) -> impl IntoElement {
+        let label = ENTRIES.iter().find(|e| e.id == id).map(|e| e.title).unwrap_or(id);
+        Self::setting(
+            id,
+            Switch::new(id).checked(on).accessibility_label(label).on_click(cx.listener(move |this, v: &bool, _, cx| {
                 let v = *v;
                 this.update(cx, |s| set(s, v));
-            })))
+            })),
+        )
     }
 
     fn heading(title: &'static str, detail: &'static str) -> impl IntoElement {
         v_flex().pt(px(24.)).pb(px(6.)).gap(px(2.)).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title)).child(ui::muted(detail).text_size(px(12.)))
-    }
-
-    fn render_engines(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let s = self.state.read(cx);
-        let settings = s.settings.clone();
-        let current = s.current_engine().map(|e| e.id).unwrap_or_default();
-        let reachable = s.reachable.clone();
-        let running = s.is_running();
-        v_flex().gap(px(10.)).children(settings.engines.iter().enumerate().filter_map(|(i, e)| {
-            let inputs = self.engines.iter().find(|x| x.id == e.id)?;
-            let is_default = settings.default_engine == e.id;
-            let is_current = current == e.id;
-            let up = if is_current { Some(running) } else { reachable.get(&e.id).copied() };
-            let id = e.id.clone();
-            let (id1, id2) = (id.clone(), id.clone());
-            let enabled = e.enabled;
-            let uses_machine = matches!(e.kind, EngineKind::DockerWsl | EngineKind::Podman | EngineKind::Colima);
-            Some(
-                v_flex()
-                    .p(px(14.))
-                    .gap(px(10.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(if is_current { Palette::accent().opacity(0.5) } else { Palette::border() })
-                    .bg(Palette::panel())
-                    .child(
-                        h_flex()
-                            .gap(px(10.))
-                            .child(ui::dot(
-                                match up {
-                                    Some(true) => Palette::green(),
-                                    Some(false) => Palette::faint(),
-                                    None => Palette::border(),
-                                },
-                                8.,
-                            ))
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(e.name.clone()))
-                            .child(ui::muted(match up {
-                                Some(true) => "Running",
-                                Some(false) => "Not running",
-                                None if enabled => "Checking…",
-                                None => "Off",
-                            }).text_size(px(12.)))
-                            .when(is_default, |d| d.child(ui::tag("Default", Palette::selected(), Palette::text())))
-                            .when(is_current, |d| d.child(ui::tag("In use", Palette::green_bg(), Palette::green())))
-                            .child(div().flex_1())
-                            .when(!is_current && enabled, |d| {
-                                d.child(Button::new(("use", i)).ghost().small().label("Use now").on_click(cx.listener(move |this, _, _, cx| {
-                                    let id = id1.clone();
-                                    this.state.update(cx, |s, cx| s.select_engine(&id, cx));
-                                })))
-                            })
-                            .when(!is_default && enabled, |d| {
-                                d.child(Button::new(("default", i)).outline().small().label("Make default").on_click(cx.listener(move |this, _, _, cx| {
-                                    let id = id2.clone();
-                                    this.update(cx, |s| s.default_engine = id);
-                                })))
-                            })
-                            .child(Switch::new(("enabled", i)).checked(enabled).accessibility_label(format!("Use {}", e.name)).on_click(cx.listener(move |this, v: &bool, _, cx| {
-                                let (v, id) = (*v, id.clone());
-                                this.update(cx, |s| {
-                                    if let Some(e) = s.engines.iter_mut().find(|e| e.id == id) {
-                                        e.enabled = v;
-                                    }
-                                });
-                            }))),
-                    )
-                    .when(enabled, |d| {
-                        d.child(field("Endpoint", Input::new(&inputs.endpoint).small().into_any_element()))
-                            .when(uses_machine, |d| {
-                                d.child(field(if e.kind == EngineKind::DockerWsl { "WSL distro" } else { "Machine" }, Input::new(&inputs.machine).small().into_any_element()))
-                            })
-                            .child(field("Command-line tool", Input::new(&inputs.cli).small().into_any_element()))
-                    }),
-            )
-        }))
     }
 }
 
@@ -202,71 +187,67 @@ impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.state.read(cx).settings.clone();
         let path = Settings::path().display().to_string();
+        let view = cx.entity().downgrade();
+        let theme = ui::segmented(
+            "appearance",
+            &[(Appearance::System, "System"), (Appearance::Light, "Light"), (Appearance::Dark, "Dark")],
+            s.appearance,
+            move |a, _, cx| {
+                let _ = view.update(cx, |this, cx| this.update(cx, |s| s.appearance = a));
+            },
+        );
         div().size_full().bg(Palette::editor()).child(
             v_flex()
                 .id("settings")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
-                .child(
+                .pb(px(24.))
+                .child(self.row("general", Self::heading("General", "How ContainerUI looks and behaves.")))
+                .child(self.row("theme", Self::setting("theme", theme)))
+                .child(self.row("start-engine", self.toggle("start-engine", s.start_engine, cx, |s, v| s.start_engine = v)))
+                .child(self.row("login", self.toggle("login", s.launch_at_login, cx, |s, v| s.launch_at_login = v)))
+                .child(self.row("confirm", self.toggle("confirm", s.confirm_destructive, cx, |s, v| s.confirm_destructive = v)))
+                .child(self.row("notify-exit", self.toggle("notify-exit", s.notify_on_exit, cx, |s, v| s.notify_on_exit = v)))
+                .child(self.row("timestamps", self.toggle("timestamps", s.show_timestamps, cx, |s, v| s.show_timestamps = v)))
+                .child(self.row("terminal", Self::heading("Terminal", "Opening a shell in a running container.")))
+                .child(self.row(
+                    "shells",
                     v_flex()
-                        .max_w(px(760.))
-                        .px(px(24.))
-                        .child(Self::heading("General", "How ContainerUI behaves."))
-                        .child(self.toggle("start-engine", "Start the engine when ContainerUI opens", "If the default engine isn't running, start it.", s.start_engine, cx, |s, v| s.start_engine = v))
-                        .child(self.toggle(
-                            "login",
-                            "Open at sign-in",
-                            "Start ContainerUI when you sign in to this computer.",
-                            s.launch_at_login,
-                            cx,
-                            |s, v| s.launch_at_login = v,
-                        ))
-                        .child(self.toggle(
-                            "confirm",
-                            "Ask before deleting",
-                            "Confirm before deleting containers, images, volumes and networks.",
-                            s.confirm_destructive,
-                            cx,
-                            |s, v| s.confirm_destructive = v,
-                        ))
-                        .child(self.toggle(
-                            "notify-exit",
-                            "Tell me when a container stops unexpectedly",
-                            "Shows a system notification when a container exits with an error.",
-                            s.notify_on_exit,
-                            cx,
-                            |s, v| s.notify_on_exit = v,
-                        ))
-                        .child(self.toggle("timestamps", "Show timestamps in logs", "New log tabs start with timestamps shown.", s.show_timestamps, cx, |s, v| {
-                            s.show_timestamps = v
-                        })),
-                )
-                .child(
-                    v_flex()
-                        .max_w(px(760.))
-                        .px(px(24.))
-                        .child(Self::heading("Engines", "Where containers run. Turn on the ones you use."))
-                        .child(self.render_engines(cx)),
-                )
-                .child(
-                    v_flex()
-                        .max_w(px(760.))
-                        .px(px(24.))
-                        .pb(px(24.))
-                        .child(Self::heading("Terminal", "Opening a shell in a running container."))
+                        .py(px(6.))
                         .child(field("Shells to try", Input::new(&self.shells).small().into_any_element()))
-                        .child(ui::muted("Tried in order, separated by commas. The first one the container has is used.").text_size(px(12.)).pt(px(6.)))
-                        .child(
-                            h_flex()
-                                .pt(px(24.))
-                                .gap(px(8.))
-                                .text_size(px(12.))
-                                .text_color(Palette::faint())
-                                .child(ui::icon(IconName::FileCog).xsmall())
-                                .child(format!("Saved in {path}")),
-                        ),
+                        .child(ui::muted("Tried in order, separated by commas. The first one the container has is used.").text_size(px(12.)).pt(px(6.))),
+                ))
+                .child(
+                    h_flex()
+                        .pl(px(24.))
+                        .pt(px(24.))
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(Palette::faint())
+                        .child(ui::icon(IconName::FileCog).xsmall())
+                        .child(format!("Saved in {path}")),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::score;
+
+    #[test]
+    fn every_word_has_to_match() {
+        assert!(score("dark", "Theme", "appearance dark light").is_some());
+        assert!(score("dark mode", "Theme", "appearance dark light mode").is_some());
+        assert!(score("dark purple", "Theme", "appearance dark light").is_none());
+    }
+
+    #[test]
+    fn title_matches_rank_first() {
+        let title = score("time", "Show timestamps in logs", "").unwrap();
+        let keyword = score("time", "Other", "time").unwrap();
+        assert!(title > keyword);
+        assert!(score("open at", "Open at sign-in", "").unwrap() > score("sign", "Open at sign-in", "").unwrap());
     }
 }

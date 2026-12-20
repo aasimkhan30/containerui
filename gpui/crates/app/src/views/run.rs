@@ -301,16 +301,26 @@ impl RunView {
         cx.notify();
         let image = req.image.clone();
         let start = req.start;
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let r = containerui_core::run(async move { api::run_container(&docker, &req, move |p| engine.host_path_for_engine(p)).await }).await;
+        let title = if start { format!("Running {image}") } else { format!("Creating a container from {image}") };
+        let (job, progress) = self.state.update(cx, |s, cx| s.start_job(title, cx));
+        let state = self.state.clone();
+        // Detached, so closing this tab doesn't leave the task in Tasks running forever.
+        cx.spawn(async move |this, cx| {
+            let r = containerui_core::run(async move {
+                api::run_container(&docker, &req, move |p| engine.host_path_for_engine(p), move |p| progress.set(format!("Pulling: {}", p.summary()), p.fraction())).await
+            })
+            .await;
+            state.update(cx, |s, cx| {
+                s.finish_job(job, r.as_ref().map(|_| ()).map_err(|e| e.to_string()), cx);
+                if r.is_ok() {
+                    s.notify(Tone::Success, if start { format!("Started a container from {image}.") } else { format!("Created a container from {image}.") }, cx);
+                    s.refresh(Lists::ALL, cx);
+                }
+            });
             let _ = this.update(cx, |this, cx| {
                 this.running = false;
                 match r {
                     Ok(id) => {
-                        this.state.update(cx, |s, cx| {
-                            s.notify(Tone::Success, if start { format!("Started a container from {image}.") } else { format!("Created a container from {image}.") }, cx);
-                            s.refresh(Lists::ALL, cx);
-                        });
                         cx.emit(Nav::OpenContainer(id, None));
                         cx.emit(Close);
                     }
@@ -318,7 +328,8 @@ impl RunView {
                 }
                 cx.notify();
             });
-        }));
+        })
+        .detach();
     }
 
     fn section(title: &'static str, hint: Option<&'static str>, add: Option<Button>) -> Div {
@@ -642,7 +653,7 @@ impl Render for RunView {
                                 div()
                                     .p(px(10.))
                                     .rounded(px(4.))
-                                    .bg(crate::theme::hex(0x21252b))
+                                    .bg(Palette::code())
                                     .border_1()
                                     .border_color(Palette::divider())
                                     .font_family(mono)

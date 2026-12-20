@@ -451,7 +451,7 @@ impl FilesView {
                                 .overflow_scroll()
                                 .p(px(8.))
                                 .rounded(px(4.))
-                                .bg(crate::theme::hex(0x21252b))
+                                .bg(Palette::code())
                                 .font_family(mono.clone())
                                 .text_size(px(11.))
                                 .text_color(Palette::text2())

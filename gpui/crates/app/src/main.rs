@@ -23,9 +23,10 @@ actions!(containerui, [Quit]);
 
 fn main() {
     let settings = Settings::load();
+    login::refresh(settings.launch_at_login);
     gpui_kit::application().with_assets(assets::AppAssets).run(move |cx| {
         gpui_kit::init(cx);
-        theme::apply(cx);
+        theme::apply(settings.appearance, cx);
         workspace::bind_keys(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new(cmd!("q"), Quit, None)]);

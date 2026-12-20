@@ -12,11 +12,22 @@ fn launcher() -> Result<auto_launch::AutoLaunch> {
         .map_err(|e| anyhow!("{e}"))
 }
 
+/// Whether this copy is a build from a cargo target folder, which shouldn't start at sign-in.
+fn is_dev_build() -> bool {
+    cfg!(debug_assertions) || std::env::current_exe().is_ok_and(|p| p.components().any(|c| c.as_os_str() == "target"))
+}
+
 pub fn set(enabled: bool) -> Result<()> {
-    // Debug builds never register themselves.
-    if cfg!(debug_assertions) {
+    if is_dev_build() {
         return Ok(());
     }
     let l = launcher()?;
     if enabled { l.enable() } else { l.disable() }.map_err(|e| anyhow!("{e}"))
+}
+
+/// Points the sign-in entry at this copy when the setting is on, so an update or a move keeps it working.
+pub fn refresh(enabled: bool) {
+    if enabled && !is_dev_build() {
+        let _ = set(true);
+    }
 }

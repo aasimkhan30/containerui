@@ -1,0 +1,64 @@
+name: Installers
+
+# Builds installers for the GPUI app on Windows, macOS and Linux, and nothing else: no tests or lint.
+# Each run's installers are attached to it as artifacts.
+on:
+  push:
+    branches: [main]
+    paths: ["gpui/**", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            formats: nsis
+          - os: macos-latest
+            formats: dmg
+          # The oldest supported Ubuntu, so the AppImage runs on older distros too.
+          - os: ubuntu-22.04
+            formats: deb,appimage
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: gpui
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libfontconfig1-dev libfreetype6-dev \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gpui
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-packager
+
+      - name: Package
+        run: cargo packager --release -p containerui --formats ${{ matrix.formats }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ContainerUI-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            gpui/target/installers/*.exe
+            gpui/target/installers/*.dmg
+            gpui/target/installers/*.deb
+            gpui/target/installers/*.AppImage

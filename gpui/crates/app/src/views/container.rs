@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::confirm::confirm;
-use crate::nav::{ContainerTab, Nav, RunPrefill, Section};
+use crate::nav::{ContainerTab, Nav, RunPrefill};
 use crate::state::AppState;
 use crate::theme::Palette;
 use crate::ui;
@@ -133,15 +133,8 @@ impl ContainerPage {
         let id = self.id.clone();
         let name = self.name.clone();
 
-        let crumb = |label: String, nav: Option<Nav>, i: usize, cx: &mut Context<Self>| {
-            div()
-                .id(("crumb", i))
-                .text_color(Palette::muted())
-                .when_some(nav, |d, nav| {
-                    d.cursor_pointer().hover(|s| s.text_color(Palette::text())).on_click(cx.listener(move |_, _, _, cx| cx.emit(nav.clone())))
-                })
-                .child(label)
-        };
+        // Where the container sits, as plain text: the tree beside it is how to get around.
+        let crumb = |label: String| div().text_color(Palette::muted()).child(label);
         let sep = || ui::icon(IconName::ChevronRight).xsmall().text_color(Palette::faint());
 
         v_flex()
@@ -152,8 +145,8 @@ impl ContainerPage {
                 h_flex()
                     .gap(px(6.))
                     .text_size(px(12.))
-                    .child(crumb("Containers".into(), Some(Nav::Show(Section::Containers)), 0, cx))
-                    .when_some(project, |d, p| d.child(sep()).child(crumb(p, None, 1, cx)))
+                    .child(crumb("Containers".into()))
+                    .when_some(project, |d, p| d.child(sep()).child(crumb(p)))
                     .child(sep())
                     .child(div().text_color(Palette::text2()).child(self.name.clone())),
             )
@@ -475,7 +468,7 @@ impl ContainerPage {
                     })),
             )
             .child(
-                div().flex_1().min_h_0().mx(px(20.)).mb(px(12.)).border_1().border_color(Palette::divider()).rounded(px(4.)).bg(crate::theme::hex(0x21252b)).child(
+                div().flex_1().min_h_0().mx(px(20.)).mb(px(12.)).border_1().border_color(Palette::divider()).rounded(px(4.)).bg(Palette::code()).child(
                     uniform_list(
                         "inspect",
                         self.inspect_lines.len(),

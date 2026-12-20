@@ -6,6 +6,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{EngineConfig, EngineKind, default_engines};
 
+/// Light or dark colours, or whichever the system uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -21,6 +31,11 @@ pub struct Settings {
     /// Ask before deleting or stopping things.
     pub confirm_destructive: bool,
     pub notify_on_exit: bool,
+    /// Width of the explorer next to the activity rail, in pixels.
+    pub explorer_width: f32,
+    /// Whether the explorer is shown next to the activity rail.
+    pub show_explorer: bool,
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -35,6 +50,9 @@ impl Default for Settings {
             show_timestamps: true,
             confirm_destructive: true,
             notify_on_exit: true,
+            explorer_width: 240.,
+            show_explorer: true,
+            appearance: Appearance::System,
         }
     }
 }

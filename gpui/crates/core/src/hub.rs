@@ -234,7 +234,7 @@ impl Hub {
             (i.current.clone(), i.busy, i.docker.clone())
         };
         let Some(cfg) = cfg else {
-            self.set_status(EngineStatus::Error("No engines are turned on. Turn one on in Settings.".into()), None);
+            self.set_status(EngineStatus::Error("No engines are turned on. Turn one on under Engines.".into()), None);
             return;
         };
         if busy {
