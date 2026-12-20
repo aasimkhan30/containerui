@@ -1,0 +1,20 @@
+[package]
+name = "containerui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Manage containers, images, volumes and networks"
+
+[[bin]]
+name = "containerui"
+path = "src/main.rs"
+
+[dependencies]
+containerui-core = { path = "../core" }
+gpui-kit = "1"
+anyhow = "1"
+futures = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+auto-launch = "0.6"
+tokio = { version = "1", features = ["rt"] }
+dirs = "6"

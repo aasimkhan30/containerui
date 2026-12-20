@@ -32,7 +32,7 @@ Download the zip for your PC (`win-x64` or `win-arm64`) from [Releases](https://
 
 ## Build from source
 
-You need the .NET 10 SDK.
+You need the .NET 10 SDK. From the `winui` folder:
 
 ```powershell
 dotnet test --project tests/ContainerUI.Core.Tests
@@ -41,17 +41,32 @@ dotnet build src/ContainerUI.App/ContainerUI.App.csproj -p:Platform=x64
 
 Debug builds never add themselves to Windows startup.
 
+## Cross-platform version (in progress)
+
+The `gpui` folder holds a rewrite in Rust with [GPUI](https://www.gpui.rs) and GPUI Kit, for Windows, macOS and Linux. It covers containers (with logs, files, environment and inspect), images, volumes, networks, running a container and settings, and talks to Docker Desktop, Docker in WSL, Podman, Colima, OrbStack or a plain Docker socket. It doesn't yet have the notification-area icon.
+
+You need [rustup](https://rustup.rs); the right Rust version is installed on first build. On Linux, GPUI also needs its system libraries (see the GPUI docs). From the `gpui` folder:
+
+```sh
+cargo test -p containerui-core
+cargo run -p containerui
+```
+
+It keeps its settings in your config folder (`ContainerUI/settings.json`). On Windows it starts from the WinUI app's engine choices the first time.
+
 ## Project layout
 
-- `src/ContainerUI.Core`: engine connections and the Docker Engine API client, with no UI.
-- `src/ContainerUI.App`: the WinUI 3 app.
-- `tests/ContainerUI.Core.Tests`: unit tests for the core.
+- `winui/src/ContainerUI.Core`: engine connections and the Docker Engine API client, with no UI.
+- `winui/src/ContainerUI.App`: the WinUI 3 app.
+- `winui/tests/ContainerUI.Core.Tests`: unit tests for the core.
+- `gpui/crates/core`: the Rust engine connections and API client, with no UI.
+- `gpui/crates/app`: the GPUI app.
 
 ## Releases
 
-Releases are made by the **Release** workflow in the Actions tab. Only the repository owner can run it. Pick `patch`, `minor` or `major`. The workflow then:
+Releases of the WinUI app are made by the **Release** workflow in the Actions tab. Only the repository owner can run it. Pick `patch`, `minor` or `major`. The workflow then:
 
-1. Bumps `<Version>` in `Directory.Build.props`.
+1. Bumps `<Version>` in `winui/Directory.Build.props`.
 2. Tests and publishes self-contained x64 and ARM64 builds.
 3. Commits the bump, tags it `vX.Y.Z` and pushes.
 4. Creates a GitHub release with both zips and generated notes.
