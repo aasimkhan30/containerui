@@ -25,6 +25,7 @@ jobs:
     defaults:
       run:
         shell: pwsh
+        working-directory: winui
     steps:
       - uses: actions/checkout@v5
         with:
