@@ -21,6 +21,11 @@ auto-launch = "0.6"
 tokio = { version = "1", features = ["rt"] }
 dirs = "6"
 
+# GPUI's default Windows backend waits on the compositor (DwmFlush) every frame, even when idle or
+# with the screens off, which can keep dwm.exe spinning. This one only does so while animating.
+[target.'cfg(windows)'.dependencies]
+gpui-kit = { version = "1", features = ["gpui-fast"] }
+
 # The tray icon (a StatusNotifierItem) and the one-copy-at-a-time check, both over D-Bus. They use
 # zbus's async-io executor, as GPUI's own D-Bus code does, rather than tokio.
 [target.'cfg(target_os = "linux")'.dependencies]

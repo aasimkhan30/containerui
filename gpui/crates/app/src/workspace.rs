@@ -180,7 +180,14 @@ impl Workspace {
         let explorer_open = state.read(cx).settings.show_explorer;
         let explorer_width = px(state.read(cx).settings.explorer_width.clamp(EXPLORER_MIN, EXPLORER_MAX));
 
+        state.update(cx, |s, _| s.window_active = window.is_window_active());
         let mut subs = vec![
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.state.update(cx, |s, cx| {
+                    s.window_active = window.is_window_active();
+                    cx.notify();
+                });
+            }),
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe_in(&state, window, |_, _, notice: &Notice, window, cx| {
                 let note = match notice.tone {
@@ -1095,7 +1102,7 @@ impl Workspace {
         // Running first, newest first within each.
         let (running, finished): (Vec<Job>, Vec<Job>) = jobs.into_iter().partition(|j| j.state == JobState::Running);
         for job in running.into_iter().chain(finished) {
-            rows = rows.child(task_row(job));
+            rows = rows.child(task_row(job, self.state.read(cx).window_active));
         }
         rows
     }
@@ -1394,7 +1401,7 @@ impl Workspace {
                         .gap(px(6.))
                         .cursor_pointer()
                         .hover(|s| s.text_color(Palette::text()))
-                        .child(Spinner::new().xsmall())
+                        .when(s.window_active, |d| d.child(Spinner::new().xsmall()))
                         .child(if running == 1 { "1 task running".to_string() } else { format!("{running} tasks running") })
                         .on_click(cx.listener(|this, _, w, cx| {
                             if !this.explorer_open {
@@ -1590,8 +1597,9 @@ impl Render for Workspace {
 }
 
 /// One task in the Tasks tree: its state, title and progress, or how it ended.
-fn task_row(job: Job) -> impl IntoElement {
+fn task_row(job: Job, active: bool) -> impl IntoElement {
     let lead = match &job.state {
+        JobState::Running if !active => ui::dot(Palette::accent(), 7.).into_any_element(),
         JobState::Running => Spinner::new().xsmall().color(Palette::accent()).into_any_element(),
         JobState::Done => ui::icon(IconName::CircleCheck).size(px(16.)).text_color(Palette::green()).into_any_element(),
         JobState::Failed(_) => ui::icon(IconName::CircleX).size(px(16.)).text_color(Palette::red()).into_any_element(),
@@ -1623,7 +1631,7 @@ fn task_row(job: Job) -> impl IntoElement {
                 .child(div().flex_1().min_w_0().truncate().child(job.title.clone()))
                 .child(div().text_size(px(12.)).text_color(Palette::muted()).child(right)),
         )
-        .when(running, |d| {
+        .when(running && active, |d| {
             let bar = gpui_kit::component::progress::Progress::new(("task-bar", job.id as usize)).with_size(gpui_kit::component::Size::Size(px(3.))).color(Palette::accent());
             let bar = match job.progress {
                 Some(p) => bar.value(p * 100.),

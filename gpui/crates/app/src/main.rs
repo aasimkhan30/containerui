@@ -48,8 +48,11 @@ fn main() {
         cx.set_quit_mode(QuitMode::Explicit);
         let st = state.clone();
         cx.on_window_closed(move |cx, _| {
-            if cx.windows().is_empty() && !st.read(cx).stays_in_tray() {
-                cx.quit();
+            if cx.windows().is_empty() {
+                st.update(cx, |s, _| s.window_active = false);
+                if !st.read(cx).stays_in_tray() {
+                    cx.quit();
+                }
             }
         })
         .detach();

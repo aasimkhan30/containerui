@@ -100,6 +100,7 @@ pub struct AppState {
     pub images: Vec<Image>,
     pub volumes: Vec<Volume>,
     pub networks: Vec<Network>,
+    pub window_active: bool,
     pub usage: HashMap<String, Usage>,
     pub loaded: bool,
     pub load_error: Option<String>,
@@ -135,6 +136,9 @@ impl AppState {
             loop {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
                 let Ok(work) = this.update(cx, |this, _| {
+                    if !this.window_active {
+                        return (None, Vec::new());
+                    }
                     let ids: Vec<String> = this.containers.iter().filter(|c| c.is_running()).map(|c| c.id.clone()).collect();
                     (this.hub.docker(), ids)
                 }) else {
@@ -160,6 +164,9 @@ impl AppState {
                 .await;
                 if let Ok(list) = result {
                     let _ = this.update(cx, |this, cx| {
+                        if !this.window_active {
+                            return;
+                        }
                         this.usage = list.into_iter().filter_map(|(id, u)| u.map(|u| (id, u))).collect();
                         cx.notify();
                     });
@@ -176,6 +183,7 @@ impl AppState {
             images: vec![],
             volumes: vec![],
             networks: vec![],
+            window_active: false,
             usage: HashMap::new(),
             loaded: false,
             load_error: None,
@@ -449,7 +457,9 @@ impl AppState {
                 let alive = this.update(cx, |this, cx| {
                     if let Some(job) = this.jobs.iter_mut().find(|j| j.id == id && j.state == JobState::Running) {
                         (job.detail, job.progress) = update;
-                        cx.notify();
+                        if this.window_active {
+                            cx.notify();
+                        }
                     }
                 });
                 if alive.is_err() {

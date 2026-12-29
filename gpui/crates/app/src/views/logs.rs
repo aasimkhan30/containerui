@@ -107,7 +107,9 @@ impl LogsView {
                         Ok(lines) => this.append(lines),
                         Err(e) => this.error = Some(e),
                     }
-                    cx.notify();
+                    if this.state.read(cx).window_active {
+                        cx.notify();
+                    }
                 });
                 if ok.is_err() {
                     return;
