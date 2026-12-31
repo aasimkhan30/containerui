@@ -16,7 +16,7 @@ A desktop app for your containers. It comes in two versions: a Windows app built
 - **Alerts**: a notification when a container stops unexpectedly.
 - **Live**: lists update from the engine's events. The app can start at sign-in and start the engine for you.
 
-The Windows app works with Docker Desktop, Podman and Docker in WSL. The cross-platform app has the tray icon on Linux only for now: it shows in KDE, and in GNOME with the AppIndicator extension, which Ubuntu turns on by default.
+The Windows app works with Docker Desktop, Podman and Docker in WSL. The cross-platform app has the tray icon on Windows and Linux. On Linux it shows in KDE, and in GNOME with the AppIndicator extension, which Ubuntu turns on by default.
 
 ## Install
 

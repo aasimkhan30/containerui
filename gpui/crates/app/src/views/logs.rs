@@ -29,6 +29,8 @@ pub struct LogsView {
     follow: bool,
     timestamps: bool,
     streaming: bool,
+    /// Lines arrived while the window couldn't be seen, and aren't drawn yet.
+    stale: bool,
     error: Option<String>,
     reader: Option<tokio::task::JoinHandle<()>>,
     _task: Option<Task<()>>,
@@ -40,13 +42,21 @@ impl LogsView {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search the log"));
         let list = ListState::new(0, ListAlignment::Top, px(400.));
         list.set_follow_mode(FollowMode::Tail);
-        let subs = vec![cx.subscribe(&search, |this, s, ev: &InputEvent, cx| {
-            if let InputEvent::Change = ev {
-                this.query = s.read(cx).value().trim().to_lowercase();
-                this.refilter();
-                cx.notify();
-            }
-        })];
+        let subs = vec![
+            cx.subscribe(&search, |this, s, ev: &InputEvent, cx| {
+                if let InputEvent::Change = ev {
+                    this.query = s.read(cx).value().trim().to_lowercase();
+                    this.refilter();
+                    cx.notify();
+                }
+            }),
+            cx.observe(&state, |this, state, cx| {
+                if this.stale && state.read(cx).on_screen() {
+                    this.stale = false;
+                    cx.notify();
+                }
+            }),
+        ];
         let timestamps = state.read(cx).settings.show_timestamps;
         let mut this = Self {
             state,
@@ -59,6 +69,7 @@ impl LogsView {
             follow: true,
             timestamps,
             streaming: false,
+            stale: false,
             error: None,
             reader: None,
             _task: None,
@@ -107,8 +118,10 @@ impl LogsView {
                         Ok(lines) => this.append(lines),
                         Err(e) => this.error = Some(e),
                     }
-                    if this.state.read(cx).window_active {
+                    if this.state.read(cx).on_screen() {
                         cx.notify();
+                    } else {
+                        this.stale = true;
                     }
                 });
                 if ok.is_err() {

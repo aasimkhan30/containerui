@@ -100,7 +100,12 @@ pub struct AppState {
     pub images: Vec<Image>,
     pub volumes: Vec<Volume>,
     pub networks: Vec<Network>,
-    pub window_active: bool,
+    /// The window is open and not minimized or on another desktop. It needn't have the focus.
+    window_visible: bool,
+    /// The screen is locked or off.
+    away: bool,
+    /// Asks for container usage now rather than at the next poll.
+    poll_usage: futures::channel::mpsc::UnboundedSender<()>,
     pub usage: HashMap<String, Usage>,
     pub loaded: bool,
     pub load_error: Option<String>,
@@ -132,11 +137,12 @@ impl AppState {
                 }
             }
         });
+        let (poll_usage, mut poll) = futures::channel::mpsc::unbounded::<()>();
         let usage = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_secs(5)).await;
+                futures::future::select(cx.background_executor().timer(Duration::from_secs(5)), poll.next()).await;
                 let Ok(work) = this.update(cx, |this, _| {
-                    if !this.window_active {
+                    if !this.on_screen() {
                         return (None, Vec::new());
                     }
                     let ids: Vec<String> = this.containers.iter().filter(|c| c.is_running()).map(|c| c.id.clone()).collect();
@@ -164,9 +170,6 @@ impl AppState {
                 .await;
                 if let Ok(list) = result {
                     let _ = this.update(cx, |this, cx| {
-                        if !this.window_active {
-                            return;
-                        }
                         this.usage = list.into_iter().filter_map(|(id, u)| u.map(|u| (id, u))).collect();
                         cx.notify();
                     });
@@ -183,7 +186,9 @@ impl AppState {
             images: vec![],
             volumes: vec![],
             networks: vec![],
-            window_active: false,
+            window_visible: false,
+            away: false,
+            poll_usage,
             usage: HashMap::new(),
             loaded: false,
             load_error: None,
@@ -202,6 +207,36 @@ impl AppState {
 
     pub fn is_running(&self) -> bool {
         self.status == EngineStatus::Running
+    }
+
+    /// Whether what the window draws can be seen. Reading usage, animations and frequent repaints
+    /// stop while it can't; they don't depend on the focus, as the window may be beside another.
+    pub fn on_screen(&self) -> bool {
+        self.window_visible && !self.away
+    }
+
+    pub fn set_window_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        let was = self.on_screen();
+        self.window_visible = visible;
+        self.on_screen_changed(was, cx);
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn set_away(&mut self, away: bool, cx: &mut Context<Self>) {
+        let was = self.on_screen();
+        self.away = away;
+        self.on_screen_changed(was, cx);
+    }
+
+    fn on_screen_changed(&mut self, was: bool, cx: &mut Context<Self>) {
+        let now = self.on_screen();
+        if now == was {
+            return;
+        }
+        if now {
+            let _ = self.poll_usage.unbounded_send(());
+        }
+        cx.notify();
     }
 
     /// Whether closing the last window leaves ContainerUI running in the tray.
@@ -457,7 +492,7 @@ impl AppState {
                 let alive = this.update(cx, |this, cx| {
                     if let Some(job) = this.jobs.iter_mut().find(|j| j.id == id && j.state == JobState::Running) {
                         (job.detail, job.progress) = update;
-                        if this.window_active {
+                        if this.on_screen() {
                             cx.notify();
                         }
                     }

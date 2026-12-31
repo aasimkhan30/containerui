@@ -4,9 +4,12 @@
 
 mod assets;
 mod confirm;
+#[cfg(windows)]
+mod hidden_window;
 mod instance;
 mod login;
 mod nav;
+mod presence;
 mod state;
 mod theme;
 mod tray;
@@ -49,7 +52,7 @@ fn main() {
         let st = state.clone();
         cx.on_window_closed(move |cx, _| {
             if cx.windows().is_empty() {
-                st.update(cx, |s, _| s.window_active = false);
+                st.update(cx, |s, cx| s.set_window_visible(false, cx));
                 if !st.read(cx).stays_in_tray() {
                     cx.quit();
                 }
@@ -80,6 +83,7 @@ fn main() {
         })
         .detach();
         tray::start(&state, commands, cx);
+        presence::watch(&state, cx);
 
         open_window(state, cx);
         cx.activate(true);
