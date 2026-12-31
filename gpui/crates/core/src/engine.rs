@@ -500,16 +500,3 @@ pub fn open_in_terminal(program: &str, args: &[String], title: &str) -> Result<(
         bail!("No terminal app was found.");
     }
 }
-
-/// Opens a folder or file with the system's default app.
-pub fn open_path(path: &str) -> Result<()> {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    std::process::Command::new(program).arg(path).spawn()?;
-    Ok(())
-}

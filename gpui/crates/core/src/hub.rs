@@ -115,10 +115,6 @@ impl Hub {
         self.inner.lock().unwrap().docker.clone()
     }
 
-    pub fn require_docker(&self) -> Result<Docker> {
-        self.docker().ok_or_else(|| anyhow!("The engine isn't running."))
-    }
-
     pub fn settings(&self) -> Settings {
         self.inner.lock().unwrap().settings.clone()
     }

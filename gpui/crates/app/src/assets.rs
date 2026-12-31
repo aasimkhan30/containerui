@@ -7,7 +7,7 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 icon_assets!(ExtraIcons, [
     ArrowDownToLine, BellDot, Box, Boxes, CircleCheck, CircleX, Clock, Container, CornerLeftUp, Database, Download, FileCog, Layers,
-    ListChecks, ListCollapse, ListX, RotateCcw, ScrollText, Server, SlidersHorizontal, Trash, TriangleAlert, Upload, X,
+    ListChecks, ListCollapse, ListX, ScrollText, SlidersHorizontal, Trash, TriangleAlert, Upload, X,
 ]);
 
 /// The title bar's sidebar toggle, drawn the way VS Code draws its own.

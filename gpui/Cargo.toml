@@ -13,3 +13,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.release]
+strip = true
+
+# Dependencies are most of the app, and compiling each as one unit makes it about 8% smaller. It's
+# slower, but the pipelines cache them. Our own crates are rebuilt on every release, so they stay parallel.
+[profile.release.package."*"]
+codegen-units = 1

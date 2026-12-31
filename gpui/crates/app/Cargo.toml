@@ -21,18 +21,15 @@ tokio = { version = "1", features = ["rt"] }
 dirs = "6"
 
 [target.'cfg(not(windows))'.dependencies]
-gpui-kit = "1"
+gpui-kit = "1.2"
 
 # GPUI's default Windows backend waits on the compositor (DwmFlush) every frame, even when idle or
 # with the screens off, which can keep dwm.exe spinning. This one only does so while animating.
 # Without the default features, so the default backend isn't compiled as well.
 [target.'cfg(windows)'.dependencies]
-gpui-kit = { version = "1", default-features = false, features = ["gpui-fast", "component", "assets"] }
-# Not used directly: before 0.1.24, a window that changed while minimized or on another desktop could
-# stop repainting once it was shown again.
-gpui-fast-platform = { version = "0.1.25", default-features = false }
+gpui-kit = { version = "1.2", default-features = false, features = ["gpui-fast", "component", "assets"] }
 # The tray icon, the one-copy-at-a-time check, and noticing the lock screen and the display turning off.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # The tray icon (a StatusNotifierItem) and the one-copy-at-a-time check, both over D-Bus. They use
 # zbus's async-io executor, as GPUI's own D-Bus code does, rather than tokio.
