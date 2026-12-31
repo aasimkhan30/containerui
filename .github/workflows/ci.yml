@@ -1,15 +1,25 @@
 name: CI
 
+# Checks the WinUI app on pull requests that touch it. A push to main is tested and built by the Release
+# workflow, so this only runs there when [skip release] turned that off.
 on:
   push:
     branches: [main]
+    paths: [winui/**, .github/workflows/ci.yml]
   pull_request:
+    paths: [winui/**, .github/workflows/ci.yml]
 
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run for the older one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
+    if: github.event_name == 'pull_request' || contains(github.event.head_commit.message, '[skip release]')
     runs-on: windows-latest
     defaults:
       run:
@@ -20,6 +30,13 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('winui/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Test
         run: dotnet test --project tests/ContainerUI.Core.Tests -c Release
