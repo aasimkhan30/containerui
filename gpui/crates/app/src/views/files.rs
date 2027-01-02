@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use containerui_core::api;
-use containerui_core::model::FileEntry;
+use containerui_core::model::{FileEntry, Key};
 use containerui_core::util::{format_size, from_unix, join_path, parent_path, short_time};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -20,7 +20,7 @@ const PREVIEW_LINES: usize = 40;
 
 pub struct FilesView {
     state: Entity<AppState>,
-    id: String,
+    key: Key,
     path: String,
     entries: Vec<FileEntry>,
     loading: bool,
@@ -36,10 +36,10 @@ pub struct FilesView {
 }
 
 impl FilesView {
-    pub fn new(state: Entity<AppState>, id: String, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, key: Key, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             state,
-            id,
+            key,
             path: "/".into(),
             entries: vec![],
             loading: false,
@@ -57,11 +57,11 @@ impl FilesView {
     }
 
     fn running(&self, cx: &App) -> bool {
-        self.state.read(cx).container(&self.id).map(|c| c.is_running()).unwrap_or(false)
+        self.state.read(cx).container(&self.key).map(|c| c.is_running()).unwrap_or(false)
     }
 
     pub fn open(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(docker) = self.state.read(cx).hub.docker() else { return };
+        let Some(docker) = self.state.read(cx).hub.docker(&self.key.engine) else { return };
         if !self.running(cx) {
             return;
         }
@@ -79,7 +79,7 @@ impl FilesView {
             }
             p = parent_path(&p);
         }
-        let id = self.id.clone();
+        let id = self.key.id.clone();
         self.load = Some(cx.spawn(async move |this, cx| {
             let p = path.clone();
             let r = containerui_core::run(async move { api::list_files(&docker, &id, &p).await }).await;
@@ -110,8 +110,8 @@ impl FilesView {
         self.preview = None;
         self.preview_task = None;
         if !e.is_dir {
-            let Some(docker) = self.state.read(cx).hub.docker() else { return };
-            let id = self.id.clone();
+            let Some(docker) = self.state.read(cx).hub.docker(&self.key.engine) else { return };
+            let id = self.key.id.clone();
             let path = join_path(&self.path, &e.name);
             self.preview_task = Some(cx.spawn(async move |this, cx| {
                 let r = containerui_core::run(async move { api::tail_file(&docker, &id, &path, PREVIEW_LINES).await }).await;
@@ -137,10 +137,10 @@ impl FilesView {
 
     fn upload(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Upload".into()) });
-        let (state, id, folder) = (self.state.clone(), self.id.clone(), self.path.clone());
+        let (state, Key { engine, id }, folder) = (self.state.clone(), self.key.clone(), self.path.clone());
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
-            let Some(docker) = state.update(cx, |s, _| s.hub.docker()) else { return };
+            let Some(docker) = state.update(cx, |s, _| s.hub.docker(&engine)) else { return };
             let _ = this.update(cx, |this, cx| {
                 this.uploading = true;
                 cx.notify();
@@ -166,7 +166,7 @@ impl FilesView {
     fn download(&mut self, open_after: bool, cx: &mut Context<Self>) {
         let Some(name) = self.selected.clone() else { return };
         let source = join_path(&self.path, &name);
-        let (state, id) = (self.state.clone(), self.id.clone());
+        let (state, Key { engine, id }) = (self.state.clone(), self.key.clone());
         let dest = if open_after {
             let dir = std::env::temp_dir().join("ContainerUI").join(&id[..12.min(id.len())]);
             Some(dir)
@@ -187,7 +187,7 @@ impl FilesView {
                 },
                 _ => return,
             };
-            let Some(docker) = state.update(cx, |s, _| s.hub.docker()) else { return };
+            let Some(docker) = state.update(cx, |s, _| s.hub.docker(&engine)) else { return };
             let (f, s) = (folder.clone(), source.clone());
             let r = containerui_core::run(async move { api::download(&docker, &id, &s, &f).await }).await;
             state.update(cx, |st, cx| match r {
@@ -217,8 +217,8 @@ impl FilesView {
         let mono = cx.theme().mono_font_family.clone();
         let at_root = self.path == "/";
         h_flex()
-            .px(px(16.))
-            .py(px(8.))
+            .px(px(32.))
+            .py(px(12.))
             .gap(px(6.))
             .child(ui::icon_button("up", IconName::ArrowUp, "Up one folder").disabled(at_root).on_click(cx.listener(|this, _, _, cx| {
                 let p = parent_path(&this.path);
@@ -431,7 +431,7 @@ impl FilesView {
                         d.child(
                             h_flex()
                                 .pt(px(4.))
-                                .child(ui::caps(format!("PREVIEW · LAST {PREVIEW_LINES} LINES")).flex_1())
+                                .child(ui::hint(format!("Last {PREVIEW_LINES} lines")).flex_1())
                                 .child(
                                     div()
                                         .id("open-editor")
@@ -485,8 +485,8 @@ impl Render for FilesView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
-                    .mx(px(16.))
-                    .mb(px(12.))
+                    .mx(px(32.))
+                    .mb(px(24.))
                     .border_1()
                     .border_color(Palette::divider())
                     .rounded(px(4.))

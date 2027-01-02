@@ -2,21 +2,30 @@
 
 A desktop app for your containers. It comes in two versions: a Windows app built with WinUI 3, and a cross-platform app for Windows, macOS and Linux built with Rust and [GPUI](https://www.gpui.rs).
 
-![ContainerUI showing two Compose projects and their containers](docs/screenshot.png)
+![ContainerUI listing containers from Docker Desktop and Podman in one table](docs/screenshot.png)
 
 ## Features
 
-- **Containers**: grouped by Compose project. Start, stop, restart or delete them, or take a whole project down.
+- **Containers**: start, stop, restart or delete them, or take a whole Compose project down.
 - **Details**: live, searchable logs, environment variables, mounts, a file browser and the inspect JSON.
 - **Terminal**: open a shell inside a running container.
-- **Run**: start a container from an image, with a preview of the `docker run` command.
+- **Run**: start a container from an image.
 - **Images, volumes and networks**: browse, create, delete and clean up.
 - **Engines**: Docker, Docker Desktop, Podman, Docker in WSL, Colima, OrbStack and Apple container.
 - **Tray icon**: open the window, start, restart or switch the engine, and quit. Closing the window keeps the app running there.
 - **Alerts**: a notification when a container stops unexpectedly.
 - **Live**: lists update from the engine's events. The app can start at sign-in and start the engine for you.
 
-The Windows app works with Docker Desktop, Podman and Docker in WSL. The cross-platform app has the tray icon on Windows and Linux. On Linux it shows in KDE, and in GNOME with the AppIndicator extension, which Ubuntu turns on by default.
+The Windows app works with Docker Desktop, Podman and Docker in WSL. It groups containers by Compose project and previews the `docker run` command.
+
+The cross-platform app also has:
+
+- **All engines at once**: containers, images, volumes and networks from every engine in one list. Pick an engine in the sidebar to see only its own.
+- **Tables**: sort by any column header, resize columns, choose which ones to show, and search them all.
+- **Image suggestions**: the Run page suggests images you have and images on Docker Hub as you type, and fills in a free port. What you type goes to Docker Hub; you can turn that off in Settings.
+- **Engine updates**: it checks twice a day for a newer engine and can install it with apt, winget or Homebrew. You can turn the check off in Settings.
+
+The cross-platform app has the tray icon on Windows and Linux. On Linux it shows in KDE, and in GNOME with the AppIndicator extension, which Ubuntu turns on by default.
 
 ## Install
 

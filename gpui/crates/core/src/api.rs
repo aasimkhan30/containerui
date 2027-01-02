@@ -58,6 +58,7 @@ pub async fn engine_info(d: &Docker) -> Result<EngineInfo> {
         os: v.os.unwrap_or_else(|| "linux".into()),
         arch: v.arch.unwrap_or_default(),
         cpus: info.as_ref().and_then(|i| i.ncpu).unwrap_or(0),
+        daemon_id: info.as_ref().and_then(|i| i.id.clone()).unwrap_or_default(),
         memory: info.as_ref().and_then(|i| i.mem_total).unwrap_or(0),
     })
 }
@@ -101,6 +102,7 @@ pub async fn list_containers(d: &Docker) -> Result<Vec<Container>> {
                 })
                 .collect();
             Container {
+                engine: String::new(),
                 id: c.id.unwrap_or_default(),
                 name,
                 image: c.image.unwrap_or_default(),
@@ -445,6 +447,7 @@ pub async fn list_images(d: &Docker) -> Result<Vec<Image>> {
     for i in list {
         let tags: Vec<String> = i.repo_tags.iter().filter(|t| t.as_str() != "<none>:<none>").cloned().collect();
         let make = |repo: String, tag: String| Image {
+            engine: String::new(),
             id: i.id.clone(),
             repository: repo,
             tag,
@@ -627,6 +630,7 @@ pub async fn list_volumes(d: &Docker) -> Result<Vec<Volume>> {
         .unwrap_or_default()
         .into_iter()
         .map(|v| Volume {
+            engine: String::new(),
             size: sizes.get(&v.name).copied().or_else(|| v.usage_data.as_ref().map(|u| u.size).filter(|s| *s >= 0)),
             name: v.name,
             driver: v.driver,
@@ -700,6 +704,7 @@ pub async fn list_networks(d: &Docker) -> Result<Vec<Network>> {
                 .collect();
             members.sort_by(|a, b| a.name.cmp(&b.name));
             Network {
+                engine: String::new(),
                 id: n.id.unwrap_or_default(),
                 name: n.name.unwrap_or_default(),
                 driver: n.driver.unwrap_or_default(),

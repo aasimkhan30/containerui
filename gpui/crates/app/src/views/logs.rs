@@ -1,15 +1,17 @@
-//! A container's log, streamed live, with search, timestamps and follow.
+//! A container's log, streamed live, with a find box and a menu for everything else.
 
 use containerui_core::api;
-use containerui_core::model::LogLine;
+use containerui_core::model::{Key, LogLine};
 use futures::StreamExt;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::search::{marked, matches, words};
 use crate::state::AppState;
 use crate::theme::Palette;
 use crate::ui;
@@ -19,13 +21,14 @@ const MAX_LINES: usize = 20_000;
 
 pub struct LogsView {
     state: Entity<AppState>,
-    id: String,
+    key: Key,
     lines: Vec<LogLine>,
     /// Indexes into `lines` that match the search.
     shown: Vec<usize>,
     list: ListState,
     search: Entity<InputState>,
-    query: String,
+    /// The words being searched for.
+    query: Vec<String>,
     follow: bool,
     timestamps: bool,
     streaming: bool,
@@ -38,14 +41,14 @@ pub struct LogsView {
 }
 
 impl LogsView {
-    pub fn new(state: Entity<AppState>, id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search the log"));
+    pub fn new(state: Entity<AppState>, key: Key, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find in the log"));
         let list = ListState::new(0, ListAlignment::Top, px(400.));
         list.set_follow_mode(FollowMode::Tail);
         let subs = vec![
             cx.subscribe(&search, |this, s, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
-                    this.query = s.read(cx).value().trim().to_lowercase();
+                    this.query = words(&s.read(cx).value());
                     this.refilter();
                     cx.notify();
                 }
@@ -60,12 +63,12 @@ impl LogsView {
         let timestamps = state.read(cx).settings.show_timestamps;
         let mut this = Self {
             state,
-            id,
+            key,
             lines: vec![],
             shown: vec![],
             list,
             search,
-            query: String::new(),
+            query: vec![],
             follow: true,
             timestamps,
             streaming: false,
@@ -84,14 +87,14 @@ impl LogsView {
         if let Some(r) = self.reader.take() {
             r.abort();
         }
-        let Some(docker) = self.state.read(cx).hub.docker() else { return };
+        let Some(docker) = self.state.read(cx).hub.docker(&self.key.engine) else { return };
         self.lines.clear();
         self.shown.clear();
         self.list.reset(0);
         self.error = None;
         self.streaming = true;
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Result<Vec<LogLine>, String>>();
-        let id = self.id.clone();
+        let id = self.key.id.clone();
         self.reader = Some(containerui_core::spawn(async move {
             let stream = api::logs(&docker, &id, true, Some(2000));
             let mut chunks = std::pin::pin!(stream.ready_chunks(512));
@@ -137,7 +140,7 @@ impl LogsView {
     }
 
     fn matches(&self, l: &LogLine) -> bool {
-        self.query.is_empty() || l.text.to_lowercase().contains(&self.query)
+        matches(&self.query, &l.text)
     }
 
     fn append(&mut self, lines: Vec<LogLine>) {
@@ -189,9 +192,52 @@ impl LogsView {
         out
     }
 
+    pub fn focus_find(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// The find box and the menu, which the container's page puts beside its tabs.
+    pub fn tools(&self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity().downgrade();
+        let (times, follow) = (self.timestamps, self.follow);
+        h_flex()
+            .flex_none()
+            .gap(px(8.))
+            .when(!self.query.is_empty(), |d| {
+                d.child(ui::hint(match self.shown.len() {
+                    1 => "1 line".to_string(),
+                    n => format!("{n} lines"),
+                }))
+            })
+            .child(div().w(px(220.)).child(Input::new(&self.search).aria_label("Find in the log").cleanable(true)))
+            .child(
+                Button::new("log-more").ghost().icon(ui::icon(IconName::Ellipsis)).tooltip("Log options").accessibility_label("Log options").dropdown_menu(
+                    move |menu: PopupMenu, _, _| {
+                        let act = |f: fn(&mut Self, &mut Context<Self>)| {
+                            let view = view.clone();
+                            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                let _ = view.update(cx, f);
+                            }
+                        };
+                        menu.item(PopupMenuItem::new("Show times").checked(times).on_click(act(|this, cx| {
+                            this.timestamps = !this.timestamps;
+                            this.list.remeasure();
+                            cx.notify();
+                        })))
+                        .item(PopupMenuItem::new("Follow new lines").checked(follow).on_click(act(|this, cx| this.set_follow(!this.follow, cx))))
+                        .separator()
+                        .item(PopupMenuItem::new("Copy").icon(ui::icon(IconName::Copy)).on_click(act(|this, cx| cx.write_to_clipboard(ClipboardItem::new_string(this.text())))))
+                        .item(PopupMenuItem::new("Save to a file").icon(ui::icon(IconName::Download)).on_click(act(|this, cx| this.save(cx))))
+                        .item(PopupMenuItem::new("Read again").icon(ui::icon(IconName::RefreshCw)).on_click(act(|this, cx| this.start(cx))))
+                    },
+                ),
+            )
+            .into_any_element()
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let text = self.text();
-        let name = self.state.read(cx).container(&self.id).map(|c| c.name.clone()).unwrap_or_else(|| "container".into());
+        let name = self.state.read(cx).container(&self.key).map(|c| c.name.clone()).unwrap_or_else(|| "container".into());
         let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
         let rx = cx.prompt_for_new_path(&dir, Some(&format!("{name}.log")));
         let state = self.state.clone();
@@ -215,108 +261,53 @@ impl Drop for LogsView {
     }
 }
 
+/// When a line was written: the time today, and the date as well before that.
+fn time(t: chrono::DateTime<chrono::Utc>) -> String {
+    let t = t.with_timezone(&chrono::Local);
+    let today = t.date_naive() == chrono::Local::now().date_naive();
+    t.format(if today { "%H:%M:%S" } else { "%b %d %H:%M:%S" }).to_string()
+}
+
 impl Render for LogsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let mono = cx.theme().mono_font_family.clone();
-        let total = self.lines.len();
-        let shown = self.shown.len();
-        let follow = self.follow;
-        let timestamps = self.timestamps;
+        let nothing = if self.lines.is_empty() {
+            Some(if self.streaming { "No output yet" } else { "The log is empty" })
+        } else {
+            self.shown.is_empty().then_some("No lines match")
+        };
         v_flex()
             .size_full()
-            .child(
-                h_flex()
-                    .px(px(16.))
-                    .py(px(8.))
-                    .gap(px(8.))
-                    .child(div().w(px(300.)).child(Input::new(&self.search).small().aria_label("Search the log").prefix(ui::icon(IconName::Search).small()).cleanable(true)))
-                    .child(ui::muted(if self.query.is_empty() { format!("{total} lines") } else { format!("{shown} of {total} lines") }).text_size(px(12.)))
-                    .when(self.streaming, |d| d.child(h_flex().gap(px(4.)).text_size(px(12.)).text_color(Palette::green()).child(ui::dot(Palette::green(), 6.)).child("Live")))
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("ts")
-                            .ghost()
-                            .small()
-                            .icon(ui::icon(IconName::Clock))
-                            .label("Timestamps")
-                            .toggled(timestamps)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.timestamps = !this.timestamps;
-                                this.list.remeasure();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("follow")
-                            .ghost()
-                            .small()
-                            .icon(ui::icon(IconName::ArrowDownToLine))
-                            .label("Follow")
-                            .toggled(follow)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_follow(!follow, cx))),
-                    )
-                    .child(ui::icon_button("copy-log", IconName::Copy, "Copy the shown lines").on_click(cx.listener(|this, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(this.text()));
-                    })))
-                    .child(ui::icon_button("save-log", IconName::Download, "Save to a file").on_click(cx.listener(|this, _, _, cx| this.save(cx))))
-                    .child(ui::icon_button("reload-log", IconName::RefreshCw, "Read again").on_click(cx.listener(|this, _, _, cx| this.start(cx)))),
-            )
-            .when_some(self.error.clone(), |d, e| d.child(div().mx(px(16.)).mb(px(6.)).text_color(Palette::red_text()).child(e)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .mx(px(16.))
-                    .mb(px(12.))
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(Palette::divider())
-                    .bg(hex_bg())
-                    .when(total == 0, |d| {
-                        d.child(ui::empty(if self.streaming { "Waiting for output…" } else { "The log is empty" }, None))
+            .when_some(self.error.clone(), |d, e| d.child(div().flex_none().px(px(32.)).pt(px(8.)).text_color(Palette::red_text()).child(e)))
+            .child(div().flex_1().min_h_0().map(|d| match nothing {
+                Some(text) => d.child(ui::empty(text, None)),
+                None => d.child(
+                    list(self.list.clone(), move |ix, _, cx| {
+                        let Some(v) = view.upgrade() else { return div().into_any_element() };
+                        let v = v.read(cx);
+                        let Some(l) = v.shown.get(ix).and_then(|&i| v.lines.get(i)) else { return div().into_any_element() };
+                        h_flex()
+                            .w_full()
+                            .items_start()
+                            .pl(px(30.))
+                            .pr(px(32.))
+                            .py(px(2.))
+                            .gap(px(20.))
+                            .font_family(mono.clone())
+                            .text_size(px(13.))
+                            .line_height(px(20.))
+                            // Many programs log everything to stderr, so it gets a quiet marker rather than red text.
+                            .border_l_2()
+                            .border_color(if l.stderr { Palette::red().opacity(0.6) } else { gpui_kit::transparent_black() })
+                            .when(v.timestamps, |d| d.child(div().flex_none().text_color(Palette::faint()).child(l.timestamp.map(time).unwrap_or_default())))
+                            .child(div().flex_1().min_w_0().text_color(Palette::text2()).whitespace_normal().child(marked(l.text.clone(), &v.query)))
+                            .into_any_element()
                     })
-                    .when(total > 0, |d| {
-                        d.child(
-                            list(self.list.clone(), move |ix, _, cx| {
-                                let Some(v) = view.upgrade() else { return div().into_any_element() };
-                                let v = v.read(cx);
-                                let Some(l) = v.shown.get(ix).and_then(|&i| v.lines.get(i)) else { return div().into_any_element() };
-                                h_flex()
-                                    .w_full()
-                                    .items_start()
-                                    .px(px(10.))
-                                    .py(px(1.))
-                                    .gap(px(12.))
-                                    .font_family(mono.clone())
-                                    .text_size(px(12.))
-                                    // Many programs log everything to stderr, so it gets a quiet marker rather than red text.
-                                    .border_l_2()
-                                    .border_color(if l.stderr { Palette::red().opacity(0.6) } else { gpui_kit::transparent_black() })
-                                    .when(v.timestamps, |d| {
-                                        d.child(
-                                            div().flex_none().text_color(Palette::faint()).child(
-                                                l.timestamp.map(|t| t.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S%.3f").to_string()).unwrap_or_default(),
-                                            ),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_color(Palette::text2())
-                                            .whitespace_normal()
-                                            .child(l.text.clone()),
-                                    )
-                                    .into_any_element()
-                            })
-                            .size_full(),
-                        )
-                    }),
-            )
+                    .size_full()
+                    .pt(px(12.))
+                    .pb(px(16.)),
+                ),
+            }))
     }
-}
-
-fn hex_bg() -> Hsla {
-    Palette::code()
 }

@@ -208,6 +208,12 @@ pub fn parent_path(path: &str) -> String {
 
 // ---- Formatting ----
 
+/// An image's name without Docker Hub's address, which Podman writes out and Docker leaves off.
+pub fn short_image(name: &str) -> &str {
+    let name = name.strip_prefix("docker.io/").unwrap_or(name);
+    name.strip_prefix("library/").unwrap_or(name)
+}
+
 pub fn format_size(bytes: i64) -> String {
     if bytes < 0 {
         return "—".into();

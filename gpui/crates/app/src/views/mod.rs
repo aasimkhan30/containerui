@@ -1,8 +1,11 @@
+pub mod activity;
 pub mod container;
 pub mod containers;
-pub mod engine;
+pub mod engines;
 pub mod files;
+pub mod grid;
 pub mod images;
+pub mod list;
 pub mod logs;
 pub mod networks;
 pub mod run;

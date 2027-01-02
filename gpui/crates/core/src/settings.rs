@@ -1,5 +1,6 @@
 //! App settings, saved as JSON in the user's config folder.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -16,14 +17,32 @@ pub enum Appearance {
     Dark,
 }
 
+/// What a list is sorted by.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SortBy {
+    pub column: String,
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// How the user arranged a list. Columns are by their key, and only those that were changed are in it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListLayout {
+    pub shown: BTreeMap<String, bool>,
+    pub widths: BTreeMap<String, f32>,
+    pub sort: Option<SortBy>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub engines: Vec<EngineConfig>,
-    /// The engine selected when the app starts.
+    /// The engine new containers run on.
     pub default_engine: String,
-    /// Start the default engine when the app opens and it isn't running.
-    pub start_engine: bool,
+    /// From before each engine had its own "start with ContainerUI". Read once, then dropped.
+    #[serde(skip_serializing)]
+    pub(crate) start_engine: Option<bool>,
     pub launch_at_login: bool,
     /// Keep running in the tray when the window is closed, where there is a tray icon.
     pub close_to_tray: bool,
@@ -33,29 +52,35 @@ pub struct Settings {
     /// Ask before deleting or stopping things.
     pub confirm_destructive: bool,
     pub notify_on_exit: bool,
-    /// Width of the explorer next to the activity rail, in pixels.
-    pub explorer_width: f32,
-    /// Whether the explorer is shown next to the activity rail.
-    pub show_explorer: bool,
     pub appearance: Appearance,
+    /// Look for newer versions of the engines while they run.
+    pub check_updates: bool,
+    /// Suggest images from Docker Hub, which sends it what is typed in the Image box.
+    pub suggest_images: bool,
+    /// The lists the user arranged, by name, such as "containers".
+    pub lists: BTreeMap<String, ListLayout>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        let engines = default_engines();
+        let mut engines = default_engines();
+        if let Some(e) = engines.first_mut() {
+            e.start_with_app = true;
+        }
         Self {
             default_engine: engines.first().map(|e| e.id.clone()).unwrap_or_default(),
             engines,
-            start_engine: true,
+            start_engine: None,
             launch_at_login: false,
             close_to_tray: true,
             shells: "bash, sh".into(),
             show_timestamps: true,
             confirm_destructive: true,
             notify_on_exit: true,
-            explorer_width: 240.,
-            show_explorer: true,
             appearance: Appearance::System,
+            check_updates: true,
+            suggest_images: true,
+            lists: BTreeMap::new(),
         }
     }
 }
@@ -69,13 +94,29 @@ impl Settings {
     pub fn load() -> Self {
         let path = Self::path();
         if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(mut s) = serde_json::from_str::<Settings>(&text) {
-                s.fill_missing_engines();
+            && let Ok(s) = Self::parse(&text) {
                 return s;
             }
         let mut s = Self::default();
         s.import_winui();
         s
+    }
+
+    /// Reads a settings file, including one from an earlier version.
+    fn parse(text: &str) -> serde_json::Result<Self> {
+        let mut s: Settings = serde_json::from_str(text)?;
+        if let Some(start) = s.start_engine.take() {
+            s.set_start_default(start);
+        }
+        s.fill_missing_engines();
+        Ok(s)
+    }
+
+    fn set_start_default(&mut self, start: bool) {
+        let id = self.default_engine.clone();
+        for e in &mut self.engines {
+            e.start_with_app = start && e.id == id;
+        }
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
@@ -104,6 +145,11 @@ impl Settings {
 
     pub fn enabled_engines(&self) -> impl Iterator<Item = &EngineConfig> {
         self.engines.iter().filter(|e| e.enabled)
+    }
+
+    /// The engine to run new containers on: the one chosen for it, or the first that is turned on.
+    pub fn engine_for_new(&self) -> Option<&EngineConfig> {
+        self.engine(&self.default_engine).filter(|e| e.enabled).or_else(|| self.enabled_engines().next())
     }
 
     pub fn shell_list(&self) -> Vec<String> {
@@ -149,8 +195,49 @@ impl Settings {
         };
         if let Some(x) = s("/Shells") { self.shells = x }
         if let Some(x) = b("/ShowTimestamps") { self.show_timestamps = x }
-        if let Some(x) = b("/AutoStartEngine") { self.start_engine = x }
+        self.set_start_default(b("/AutoStartEngine").unwrap_or(true));
         if let Some(x) = b("/NotifyOnUnexpectedExit") { self.notify_on_exit = x }
         if let Some(x) = b("/CloseToTray") { self.close_to_tray = x }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD: &str = r#"{
+        "engines": [
+            { "id": "docker-wsl", "kind": "DockerWsl", "name": "Docker in WSL", "enabled": true, "endpoint": "/var/run/docker.sock", "machine": "Ubuntu", "cli_path": "" },
+            { "id": "podman", "kind": "Podman", "name": "Podman", "enabled": true, "endpoint": "npipe:////./pipe/podman", "machine": "m", "cli_path": "" }
+        ],
+        "default_engine": "podman", "start_engine": true, "launch_at_login": true, "shells": "zsh", "explorer_width": 290.0, "show_explorer": true
+    }"#;
+
+    #[test]
+    fn an_older_file_starts_the_engine_it_did_before() {
+        let s = Settings::parse(OLD).unwrap();
+        assert_eq!(s.engines.iter().filter(|e| e.start_with_app).map(|e| e.id.as_str()).collect::<Vec<_>>(), ["podman"]);
+        assert!(s.launch_at_login && s.check_updates && s.suggest_images && s.close_to_tray);
+        assert_eq!(s.shells, "zsh");
+        let off = Settings::parse(&OLD.replace("\"start_engine\": true", "\"start_engine\": false")).unwrap();
+        assert!(off.engines.iter().all(|e| !e.start_with_app));
+    }
+
+    #[test]
+    fn saving_keeps_each_engines_choice() {
+        let mut s = Settings::parse(OLD).unwrap();
+        s.engines[0].start_with_app = true;
+        s.engines[1].start_with_app = false;
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("start_engine"));
+        assert_eq!(Settings::parse(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn new_containers_go_to_an_engine_that_is_on() {
+        let mut s = Settings::parse(OLD).unwrap();
+        assert_eq!(s.engine_for_new().unwrap().id, "podman");
+        s.engines[1].enabled = false;
+        assert_eq!(s.engine_for_new().unwrap().id, "docker-wsl");
     }
 }

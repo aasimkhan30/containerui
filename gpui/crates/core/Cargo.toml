@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 bollard = "0.22"
-tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "net", "time", "sync"] }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -18,3 +18,11 @@ bytes = "1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 tower-service = "0.3"
+
+# Docker Hub's suggestions in the Image box. Windows and macOS have their own TLS, which keeps the app
+# smaller; on Linux, rustls avoids needing OpenSSL's headers to build.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "system-proxy"] }
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "system-proxy"] }

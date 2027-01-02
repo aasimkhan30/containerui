@@ -1,4 +1,4 @@
-//! The tray icon: open the window, start, restart or switch the engine, and quit.
+//! The tray icon: open the window, start or restart an engine, and quit.
 //!
 //! On Linux it's a StatusNotifierItem, which KDE Plasma shows, and GNOME too with the AppIndicator
 //! extension that Ubuntu turns on by default. On Windows it's in the notification area. macOS doesn't have one yet.
@@ -14,9 +14,9 @@ use crate::state::AppState;
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub enum Command {
     Open,
-    StartEngine,
-    RestartEngine,
-    SelectEngine(String),
+    /// An engine, by its ID.
+    StartEngine(String),
+    RestartEngine(String),
     Quit,
     /// The tray icon appeared, or went away because the desktop stopped showing tray icons.
     Shown(bool),
@@ -26,38 +26,59 @@ pub enum Command {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub struct Model {
-    /// The selected engine and how it is, such as "Docker running".
+    /// What is running, such as "Docker in WSL and Podman running".
     pub status: String,
-    pub engine: Option<String>,
+    pub engines: Vec<Engine>,
+}
+
+/// An engine's item in the menu, which starts it, or restarts it when it's running.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub struct Engine {
+    pub id: String,
+    pub name: String,
     pub running: bool,
-    /// Starting or restarting, when neither can be asked for again.
+    /// On its way up, when nothing can be asked of it.
     pub busy: bool,
-    /// The engines to switch between, by ID and name.
-    pub engines: Vec<(String, String)>,
-    pub selected: Option<usize>,
+}
+
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+impl Engine {
+    fn label(&self) -> String {
+        format!("{} {}", if self.running { "Restart" } else { "Start" }, self.name)
+    }
+
+    fn command(&self) -> Command {
+        if self.running { Command::RestartEngine(self.id.clone()) } else { Command::StartEngine(self.id.clone()) }
+    }
+}
+
+/// "A", "A and B", or "3 engines" when naming them gets long.
+fn summary(engines: &[Engine]) -> String {
+    let running: Vec<&str> = engines.iter().filter(|e| e.running).map(|e| e.name.as_str()).collect();
+    match running[..] {
+        [] => match engines.iter().find(|e| e.busy) {
+            Some(e) => format!("{} starting", e.name),
+            None => "no engine running".into(),
+        },
+        [one] => format!("{one} running"),
+        [one, two] => format!("{one} and {two} running"),
+        _ => format!("{} engines running", running.len()),
+    }
 }
 
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 impl Model {
     pub fn of(state: &AppState) -> Self {
-        let current = state.current_engine();
-        let how = match state.status {
-            EngineStatus::Running => "running",
-            EngineStatus::Starting => "starting",
-            EngineStatus::Restarting => "restarting",
-            EngineStatus::Connecting => "connecting",
-            EngineStatus::Stopped(_) | EngineStatus::Error(_) => "not running",
-        };
-        let engines: Vec<(String, String)> = state.settings.enabled_engines().map(|e| (e.id.clone(), e.name.clone())).collect();
-        let selected = current.as_ref().and_then(|c| engines.iter().position(|(id, _)| *id == c.id));
-        Self {
-            status: current.as_ref().map_or_else(|| "No engine selected".into(), |c| format!("{} {how}", c.name)),
-            engine: current.map(|c| c.name),
-            running: state.is_running(),
-            busy: matches!(state.status, EngineStatus::Starting | EngineStatus::Restarting),
-            engines,
-            selected,
-        }
+        let engines: Vec<Engine> = state
+            .settings
+            .enabled_engines()
+            .map(|e| {
+                let status = state.engine(&e.id).status;
+                Engine { id: e.id.clone(), name: e.name.clone(), running: status.is_running(), busy: matches!(status, EngineStatus::Starting | EngineStatus::Restarting) }
+            })
+            .collect();
+        Self { status: summary(&engines), engines }
     }
 }
 
@@ -83,7 +104,7 @@ mod linux {
     use futures::channel::mpsc::{self, UnboundedSender};
     use gpui_kit::*;
     use ksni::TrayMethods as _;
-    use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
+    use ksni::menu::{MenuItem, StandardItem};
 
     use super::{Command, Model};
     use crate::state::AppState;
@@ -158,39 +179,11 @@ mod linux {
                 StandardItem { label: "Open ContainerUI".into(), activate: Box::new(|t: &mut Self| t.send(Command::Open)), ..Default::default() }.into(),
                 MenuItem::Separator,
             ];
-            if let Some(name) = &m.engine {
+            for e in &m.engines {
+                let command = e.command();
                 items.push(
-                    StandardItem {
-                        label: label(&format!("Start {name}")),
-                        enabled: !m.running && !m.busy,
-                        activate: Box::new(|t: &mut Self| t.send(Command::StartEngine)),
-                        ..Default::default()
-                    }
-                    .into(),
+                    StandardItem { label: label(&e.label()), enabled: !e.busy, activate: Box::new(move |t: &mut Self| t.send(command.clone())), ..Default::default() }.into(),
                 );
-                items.push(
-                    StandardItem {
-                        label: label(&format!("Restart {name}")),
-                        enabled: !m.busy,
-                        activate: Box::new(|t: &mut Self| t.send(Command::RestartEngine)),
-                        ..Default::default()
-                    }
-                    .into(),
-                );
-            }
-            if m.engines.len() > 1 {
-                let switch = RadioGroup {
-                    selected: m.selected.unwrap_or(usize::MAX),
-                    select: Box::new(|t: &mut Self, ix| {
-                        if t.model.selected != Some(ix)
-                            && let Some((id, _)) = t.model.engines.get(ix)
-                        {
-                            t.send(Command::SelectEngine(id.clone()));
-                        }
-                    }),
-                    options: m.engines.iter().map(|(_, name)| RadioItem { label: label(name), ..Default::default() }).collect(),
-                };
-                items.push(SubMenu { label: "Switch engine".into(), submenu: vec![switch.into()], ..Default::default() }.into());
             }
             items.push(MenuItem::Separator);
             items.push(
@@ -271,9 +264,7 @@ mod windows {
     const ON_OPEN: u32 = WM_APP + 3;
 
     const OPEN: u32 = 1;
-    const START: u32 = 2;
-    const RESTART: u32 = 3;
-    const QUIT: u32 = 4;
+    const QUIT: u32 = 2;
     /// The first engine's menu item; the others follow it.
     const ENGINES: u32 = 100;
 
@@ -439,22 +430,10 @@ mod windows {
             add(menu, OPEN, "Open ContainerUI", true);
             SetMenuDefaultItem(menu, OPEN, 0);
             line();
-            if let Some(name) = &m.engine {
-                add(menu, START, &format!("Start {name}"), !m.running && !m.busy);
-                add(menu, RESTART, &format!("Restart {name}"), !m.busy);
+            for (ix, e) in m.engines.iter().enumerate() {
+                add(menu, ENGINES + ix as u32, &e.label(), !e.busy);
             }
-            if m.engines.len() > 1 {
-                // Destroyed with the menu it's in.
-                let engines = CreatePopupMenu();
-                for (ix, (_, name)) in m.engines.iter().enumerate() {
-                    add(engines, ENGINES + ix as u32, name, true);
-                }
-                if let Some(ix) = m.selected {
-                    CheckMenuRadioItem(engines, ENGINES, ENGINES + m.engines.len() as u32 - 1, ENGINES + ix as u32, MF_BYCOMMAND);
-                }
-                AppendMenuW(menu, MF_POPUP, engines as usize, label("Switch engine").as_ptr());
-            }
-            if m.engine.is_some() || m.engines.len() > 1 {
+            if !m.engines.is_empty() {
                 line();
             }
             add(menu, QUIT, "Quit", true);
@@ -467,15 +446,10 @@ mod windows {
         };
         match chosen {
             OPEN => send(Command::Open),
-            START => send(Command::StartEngine),
-            RESTART => send(Command::RestartEngine),
             QUIT => send(Command::Quit),
             id if id >= ENGINES => {
-                let ix = (id - ENGINES) as usize;
-                if m.selected != Some(ix)
-                    && let Some((id, _)) = m.engines.get(ix)
-                {
-                    send(Command::SelectEngine(id.clone()));
+                if let Some(e) = m.engines.get((id - ENGINES) as usize) {
+                    send(e.command());
                 }
             }
             _ => {}
@@ -493,5 +467,20 @@ mod windows {
             copy_tip("abc🐳", &mut tip);
             assert_eq!(tip, [97, 98, 99, 0, 1]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Engine, summary};
+
+    #[test]
+    fn the_summary_names_up_to_two_engines() {
+        let e = |name: &str, running, busy| Engine { id: name.into(), name: name.into(), running, busy };
+        assert_eq!(summary(&[]), "no engine running");
+        assert_eq!(summary(&[e("A", false, false), e("B", false, true)]), "B starting");
+        assert_eq!(summary(&[e("A", true, false), e("B", false, true)]), "A running");
+        assert_eq!(summary(&[e("A", true, false), e("B", true, false)]), "A and B running");
+        assert_eq!(summary(&[e("A", true, false), e("B", true, false), e("C", true, false)]), "3 engines running");
     }
 }

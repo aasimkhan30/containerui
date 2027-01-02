@@ -84,8 +84,26 @@ pub fn ports_label(ports: &[Port]) -> String {
     }
 }
 
+/// One thing on one engine. IDs and names are only unique within an engine: two engines can each have
+/// a volume called "data".
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    /// The engine, by its ID in the settings.
+    pub engine: String,
+    /// A container, image or network ID, or a volume's name.
+    pub id: String,
+}
+
+impl Key {
+    pub fn new(engine: impl Into<String>, id: impl Into<String>) -> Self {
+        Self { engine: engine.into(), id: id.into() }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Container {
+    /// The engine it's on, by its ID in the settings.
+    pub engine: String,
     pub id: String,
     pub name: String,
     pub image: String,
@@ -101,6 +119,18 @@ pub struct Container {
 }
 
 impl Container {
+    pub fn key(&self) -> Key {
+        Key::new(&self.engine, &self.id)
+    }
+    /// Stopped by itself with an error. Being told to stop (SIGINT, SIGKILL or SIGTERM) isn't one:
+    /// that's how many images end after `docker stop`.
+    pub fn failed(&self) -> bool {
+        match self.state {
+            ContainerState::Dead => true,
+            ContainerState::Exited => !matches!(self.exit_code(), None | Some(0 | 130 | 137 | 143)),
+            _ => false,
+        }
+    }
     pub fn short_id(&self) -> &str {
         &self.id[..self.id.len().min(12)]
     }
@@ -196,6 +226,8 @@ impl ContainerDetails {
 
 #[derive(Clone, Debug)]
 pub struct Image {
+    /// The engine it's on, by its ID in the settings.
+    pub engine: String,
     pub id: String,
     pub repository: String,
     pub tag: String,
@@ -205,6 +237,9 @@ pub struct Image {
 }
 
 impl Image {
+    pub fn key(&self) -> Key {
+        Key::new(&self.engine, &self.id)
+    }
     pub fn short_id(&self) -> String {
         let s = self.id.strip_prefix("sha256:").unwrap_or(&self.id);
         s[..s.len().min(12)].into()
@@ -233,6 +268,8 @@ pub struct ImageDetails {
 
 #[derive(Clone, Debug)]
 pub struct Volume {
+    /// The engine it's on, by its ID in the settings.
+    pub engine: String,
     pub name: String,
     pub driver: String,
     pub mountpoint: String,
@@ -242,6 +279,9 @@ pub struct Volume {
 }
 
 impl Volume {
+    pub fn key(&self) -> Key {
+        Key::new(&self.engine, &self.name)
+    }
     /// Anonymous volumes get a 64-character hex name.
     pub fn is_anonymous(&self) -> bool {
         self.name.len() == 64 && self.name.chars().all(|c| c.is_ascii_hexdigit())
@@ -258,6 +298,8 @@ pub struct NetworkMember {
 
 #[derive(Clone, Debug)]
 pub struct Network {
+    /// The engine it's on, by its ID in the settings.
+    pub engine: String,
     pub id: String,
     pub name: String,
     pub driver: String,
@@ -272,6 +314,9 @@ pub struct Network {
 }
 
 impl Network {
+    pub fn key(&self) -> Key {
+        Key::new(&self.engine, &self.id)
+    }
     pub fn is_built_in(&self) -> bool {
         matches!(self.name.as_str(), "bridge" | "host" | "none" | "podman")
     }
@@ -300,6 +345,8 @@ pub struct LogLine {
 
 #[derive(Clone, Debug, Default)]
 pub struct EngineInfo {
+    /// The same for every way of reaching one Docker, such as Docker Desktop and its WSL integration.
+    pub daemon_id: String,
     pub version: String,
     pub api_version: String,
     pub os: String,
@@ -407,8 +454,18 @@ impl RunRequest {
 mod tests {
     use super::*;
 
+    #[test]
+    fn being_told_to_stop_is_not_an_error() {
+        assert!(c(ContainerState::Exited, "Exited (1) 2 hours ago").failed());
+        for told in ["Exited (0) 2 hours ago", "Exited (137) 2 hours ago", "Exited (143) 2 hours ago"] {
+            assert!(!c(ContainerState::Exited, told).failed(), "{told}");
+        }
+        assert!(!c(ContainerState::Running, "Up 2 hours").failed());
+    }
+
     fn c(state: ContainerState, status: &str) -> Container {
         Container {
+            engine: "e".into(),
             id: "0123456789abcdef".into(),
             name: "x".into(),
             image: "i".into(),

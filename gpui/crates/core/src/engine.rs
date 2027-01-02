@@ -58,6 +58,8 @@ pub struct EngineConfig {
     pub machine: String,
     /// Where the engine's CLI lives, when it isn't on PATH.
     pub cli_path: String,
+    /// Start it when ContainerUI opens, if it isn't running.
+    pub start_with_app: bool,
 }
 
 impl Default for EngineConfig {
@@ -70,6 +72,7 @@ impl Default for EngineConfig {
             endpoint: String::new(),
             machine: String::new(),
             cli_path: String::new(),
+            start_with_app: false,
         }
     }
 }
@@ -88,7 +91,7 @@ fn cfg(kind: EngineKind, endpoint: String, machine: &str) -> EngineConfig {
         EngineKind::OrbStack => "orbstack",
         EngineKind::AppleContainer => "apple-container",
     };
-    EngineConfig { id: id.into(), kind, name: kind.label().into(), enabled: true, endpoint, machine: machine.into(), cli_path: String::new() }
+    EngineConfig { id: id.into(), kind, name: kind.label().into(), enabled: true, endpoint, machine: machine.into(), cli_path: String::new(), start_with_app: false }
 }
 
 /// The engines worth offering on this operating system.
@@ -196,6 +199,23 @@ fn first_existing(candidates: &[Option<PathBuf>]) -> Option<PathBuf> {
 }
 
 impl EngineConfig {
+    /// Whether both reach the same engine the same way, so a connection can be kept.
+    pub fn same_connection(&self, other: &Self) -> bool {
+        (self.kind, self.endpoint.trim(), self.machine.trim()) == (other.kind, other.endpoint.trim(), other.machine.trim())
+    }
+
+    /// False when it can't be running, found out without starting anything: connecting to Docker in
+    /// WSL would boot a stopped distro just to see whether Docker runs in it.
+    pub async fn may_be_running(&self) -> bool {
+        if self.kind != EngineKind::DockerWsl {
+            return true;
+        }
+        match run("wsl.exe", &["--list", "--running", "--quiet"], 15).await {
+            Ok(out) => lists_distro(&out.stdout, &self.machine),
+            Err(_) => true,
+        }
+    }
+
     fn configured_cli(&self) -> Option<PathBuf> {
         let p = self.cli_path.trim();
         (!p.is_empty()).then(|| PathBuf::from(p))
@@ -318,7 +338,7 @@ impl EngineConfig {
                 } else if r.stdout.contains("NOSOCKET") {
                     Some(format!("Docker isn't running in {} ({} wasn't found).", self.machine, self.endpoint))
                 } else if !r.ok {
-                    Some(format!("The WSL distro \"{}\" couldn't be started. Check its name on the engine's page under Engines.", self.machine))
+                    Some(format!("The WSL distro \"{}\" couldn't be started. Check its name on the Engines page.", self.machine))
                 } else {
                     None
                 }
@@ -330,7 +350,7 @@ impl EngineConfig {
                 "ContainerUI reaches Apple container through socktainer, which isn't installed. Install it with: brew install socktainer".into(),
             ),
             EngineKind::Podman if !cfg!(target_os = "linux") && self.find_cli().is_none() => {
-                Some("podman wasn't found, so ContainerUI can't start or restart Podman. Set its location on the engine's page under Engines.".into())
+                Some("podman wasn't found, so ContainerUI can't start or restart Podman. Set its location on the Engines page.".into())
             }
             _ => None,
         }
@@ -359,7 +379,7 @@ impl EngineConfig {
     }
 
     fn require_cli(&self) -> Result<PathBuf> {
-        self.find_cli().ok_or_else(|| anyhow!("{} wasn't found. Set its location on the engine's page under Engines.", self.kind.cli()))
+        self.find_cli().ok_or_else(|| anyhow!("{} wasn't found. Set its location on the Engines page.", self.kind.cli()))
     }
 
     async fn wsl_root(&self, script: &str, timeout: u64) -> Result<()> {
@@ -400,6 +420,11 @@ impl EngineConfig {
             _ => path.into(),
         }
     }
+}
+
+/// Whether `wsl --list --quiet` names a distro. It writes UTF-16, which leaves a zero after each letter.
+fn lists_distro(stdout: &str, distro: &str) -> bool {
+    stdout.replace(['\0', '\u{feff}'], "").lines().any(|l| l.trim().eq_ignore_ascii_case(distro.trim()))
 }
 
 /// Opens a macOS app by name.
@@ -498,5 +523,25 @@ pub fn open_in_terminal(program: &str, args: &[String], title: &str) -> Result<(
             }
         }
         bail!("No terminal app was found.");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_distros_are_read_from_utf16() {
+        let out = "U\0b\0u\0n\0t\0u\0\r\0\n\0d\0o\0c\0k\0e\0r\0-\0d\0e\0s\0k\0t\0o\0p\0\r\0\n\0";
+        assert!(lists_distro(out, "ubuntu"));
+        assert!(!lists_distro(out, "Ubuntu-24.04"));
+        assert!(!lists_distro("There are no running distributions.", "Ubuntu"));
+    }
+
+    #[test]
+    fn a_new_name_keeps_the_connection() {
+        let a = EngineConfig { endpoint: "tcp://a".into(), ..Default::default() };
+        assert!(a.same_connection(&EngineConfig { name: "Work".into(), start_with_app: true, ..a.clone() }));
+        assert!(!a.same_connection(&EngineConfig { endpoint: "tcp://b".into(), ..a.clone() }));
     }
 }

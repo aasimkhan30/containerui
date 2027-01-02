@@ -10,6 +10,7 @@ mod instance;
 mod login;
 mod nav;
 mod presence;
+mod search;
 mod state;
 mod theme;
 mod tray;
@@ -93,9 +94,8 @@ fn main() {
 fn run_command(command: Command, state: &Entity<AppState>, cx: &mut App) {
     match command {
         Command::Open => show_window(state, cx),
-        Command::StartEngine => state.update(cx, |s, cx| s.start_engine(cx)),
-        Command::RestartEngine => state.update(cx, |s, cx| s.restart_engine(cx)),
-        Command::SelectEngine(id) => state.update(cx, |s, cx| s.select_engine(&id, cx)),
+        Command::StartEngine(id) => state.update(cx, |s, cx| s.start_engine(&id, cx)),
+        Command::RestartEngine(id) => state.update(cx, |s, cx| s.restart_engine(&id, cx)),
         Command::Quit => cx.quit(),
         Command::Shown(shown) => state.update(cx, |s, cx| {
             s.tray = shown;
@@ -116,10 +116,10 @@ fn show_window(state: &Entity<AppState>, cx: &mut App) {
 }
 
 fn open_window(state: Entity<AppState>, cx: &mut App) {
-    let initial = size(px(1440.), px(900.));
+    let initial = size(px(1200.), px(760.));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(None, initial, cx)),
-        window_min_size: Some(gpui_kit::size(px(960.), px(600.))),
+        window_min_size: Some(gpui_kit::size(px(820.), px(540.))),
         app_id: Some("containerui".into()),
         ..TitleBar::window_options()
     };

@@ -2,45 +2,57 @@
 
 use std::rc::Rc;
 
+use containerui_core::model::Key;
 use gpui_kit::*;
 
+/// The four lists at the top of the sidebar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     Containers,
     Images,
     Volumes,
     Networks,
-    Engines,
-    Tasks,
-    Settings,
+}
+
+impl Section {
+    pub const ALL: [Section; 4] = [Self::Containers, Self::Images, Self::Volumes, Self::Networks];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Containers => "Containers",
+            Self::Images => "Images",
+            Self::Volumes => "Volumes",
+            Self::Networks => "Networks",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ContainerTab {
     #[default]
-    Overview,
     Logs,
     Files,
-    Env,
-    Inspect,
+    Details,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct RunPrefill {
     pub image: Option<String>,
     pub name: Option<String>,
+    /// The engine to run on, when it was picked already.
+    pub engine: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub enum Nav {
-    OpenContainer(String, Option<ContainerTab>),
+    List(Section),
+    OpenContainer(Key, Option<ContainerTab>),
     Run(RunPrefill),
-    ShowImage(String),
-    ShowVolume(String),
-    ShowNetwork(String),
-    ShowEngine(String),
-    /// A setting, by its ID in [`crate::views::settings::ENTRIES`].
-    ShowSetting(&'static str),
+    ShowImage(Key),
+    ShowVolume(Key),
+    ShowNetwork(Key),
+    /// The Engines page, with one engine's setup open when it is given.
+    Engines(Option<String>),
 }
 
 /// Lets menus and other non-view code ask the window to navigate.

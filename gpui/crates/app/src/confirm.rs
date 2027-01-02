@@ -19,6 +19,21 @@ pub fn confirm(
     cx: &mut App,
     action: impl Fn(&mut Window, &mut App) + 'static,
 ) {
+    ask(state, title, description, ok, ButtonVariant::Danger, window, cx, action);
+}
+
+/// [`confirm`], for something disruptive rather than destructive, such as an update.
+#[allow(clippy::too_many_arguments)]
+pub fn ask(
+    state: &Entity<AppState>,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    ok: &'static str,
+    variant: ButtonVariant,
+    window: &mut Window,
+    cx: &mut App,
+    action: impl Fn(&mut Window, &mut App) + 'static,
+) {
     if !state.read(cx).settings.confirm_destructive {
         action(window, cx);
         return;
@@ -31,7 +46,7 @@ pub fn confirm(
         dialog
             .title(title.clone())
             .description(description.clone())
-            .button_props(DialogButtonProps::default().ok_text(ok).ok_variant(ButtonVariant::Danger).cancel_text("Keep").show_cancel(true))
+            .button_props(DialogButtonProps::default().ok_text(ok).ok_variant(variant).cancel_text("Cancel").show_cancel(true))
             .on_ok(move |_, window, cx| {
                 action(window, cx);
                 true

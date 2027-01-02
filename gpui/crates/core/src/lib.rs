@@ -7,7 +7,10 @@ pub mod api;
 pub mod engine;
 pub mod hub;
 pub mod model;
+pub mod ports;
 pub mod settings;
+pub mod suggest;
+pub mod update;
 pub mod util;
 #[cfg(windows)]
 mod wsl;

@@ -23,7 +23,7 @@ struct Colors {
     green: Hsla,
     red: Hsla,
     yellow: Hsla,
-    grey: Hsla,
+    mark: Hsla,
 }
 
 static COLORS: RwLock<Option<Colors>> = RwLock::new(None);
@@ -51,13 +51,11 @@ impl Palette {
     pub fn faint() -> Hsla { colors().muted.opacity(0.7) }
     pub fn accent() -> Hsla { colors().accent }
     pub fn green() -> Hsla { colors().green }
-    pub fn green_bg() -> Hsla { colors().green.opacity(0.15) }
     pub fn red() -> Hsla { colors().red }
     pub fn red_text() -> Hsla { colors().red }
-    pub fn red_bg() -> Hsla { colors().red.opacity(0.15) }
     pub fn yellow() -> Hsla { colors().yellow }
-    pub fn yellow_bg() -> Hsla { colors().yellow.opacity(0.15) }
-    pub fn grey_bg() -> Hsla { colors().grey }
+    /// Behind words a search found.
+    pub fn mark() -> Hsla { colors().mark }
     pub fn folder() -> Hsla { colors().yellow }
 }
 
@@ -71,11 +69,10 @@ pub fn apply(appearance: Appearance, cx: &mut App) {
     };
     Theme::change(mode, None, cx);
     Theme::update(cx, |t| {
-        // GPUI Kit sizes its components in rems, and its usual text is 0.875 rem: 15 px makes that
-        // VS Code's 13 px.
-        t.font_size = px(15.);
-        t.mono_font_size = px(12.);
-        t.radius = px(4.);
+        // GPUI Kit sizes its components in rems, and its usual text is 0.875 rem: 16 px makes that 14 px.
+        t.font_size = px(16.);
+        t.mono_font_size = px(13.);
+        t.radius = px(5.);
         t.radius_lg = px(6.);
         t.shadow = false;
     });
@@ -95,7 +92,7 @@ pub fn apply(appearance: Appearance, cx: &mut App) {
         green: t.green,
         red: t.red,
         yellow: t.yellow,
-        grey: t.muted,
+        mark: if t.mode.is_dark() { rgba(0xfacc154d).into() } else { rgba(0xfacc1573).into() },
     });
     cx.refresh_windows();
 }
